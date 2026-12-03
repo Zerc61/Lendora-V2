@@ -5,9 +5,10 @@ import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 // Ikon lonceng: penanda notifikasi, dipilih per relevansi isi; X: tutup drawer (R-04).
 import { Bell, X } from '@lucide/vue'
-import { auth, switchOrganization } from '../lib/auth'
+import { auth, refreshMe, switchOrganization } from '../lib/auth'
 import { theme, toggleTheme } from '../lib/theme'
-import { apiGet } from '../lib/http'
+import { resolveAvatarUrl } from '../lib/avatar'
+import { refreshUnread, setUnreadCount, unreadCount } from '../lib/notifications'
 import { NAV_BY_ROLE } from '../lib/navigation'
 import { roleLabel } from '../lib/roles'
 import { reducedMotion } from '../lib/motion'
@@ -40,6 +41,9 @@ const canSwitchOrg = computed(() => auth.organizations.length > 1)
 
 async function onSwitchOrg(event) {
   await switchOrganization(Number(event.target.value))
+  await refreshMe()
+  // Reload penuh: reset state view dan evaluasi ulang guard role.
+  router.go(0)
 }
 
 function onToggleTheme() {
@@ -49,7 +53,6 @@ function onToggleTheme() {
 /* ─── Panel navbar: notifikasi (profil pindah ke halaman /app/profile) ─── */
 
 const openPanel = ref(null) // 'notes' | null
-const unreadCount = ref(0)
 
 const initials = computed(() =>
   (auth.user?.name ?? '')
@@ -62,15 +65,6 @@ const initials = computed(() =>
 
 function togglePanel(name) {
   openPanel.value = openPanel.value === name ? null : name
-}
-
-async function refreshUnread() {
-  try {
-    const payload = await apiGet('/notifications/unread-count')
-    unreadCount.value = payload.count ?? 0
-  } catch {
-    // Lencana hanya penanda; kegagalan memuatnya tidak perlu mengganggu shell.
-  }
 }
 
 function onDocumentClick(event) {
@@ -219,16 +213,7 @@ let scrollContext = null
 
 // Avatar error handling
 const avatarError = ref(false)
-// Base URL for avatar
-const baseUrl = import.meta.env.VITE_APP_API_BASE
-// Computed avatar URL
-const avatarUrl = computed(() => {
-  if (!auth.user?.avatar_url) return null
-  if (auth.user.avatar_url.startsWith('http')) {
-    return auth.user.avatar_url
-  }
-  return baseUrl + auth.user.avatar_url
-})
+const avatarUrl = computed(() => resolveAvatarUrl(auth.user?.avatar_url))
 
 onMounted(() => {
   document.addEventListener('click', onDocumentClick)
@@ -339,7 +324,7 @@ onUnmounted(() => {
               role="region"
               aria-label="Notifikasi"
             >
-              <NotificationCenter @unread="(count) => (unreadCount = count)" />
+              <NotificationCenter @unread="setUnreadCount" />
             </div>
           </div>
 

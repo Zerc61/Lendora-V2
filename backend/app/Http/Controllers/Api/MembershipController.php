@@ -130,6 +130,14 @@ class MembershipController extends Controller
         $data = $request->validated();
         $before = $model->only(['role', 'status']);
 
+        $wasActiveAdmin = $model->hasRole(Membership::ROLE_ADMIN) && $model->isActive();
+        $willBeActiveAdmin = ($data['role'] ?? $model->role) === Membership::ROLE_ADMIN
+            && ($data['status'] ?? $model->status) === Membership::STATUS_ACTIVE;
+
+        if ($wasActiveAdmin && ! $willBeActiveAdmin) {
+            $this->guardLastActiveAdmin($model);
+        }
+
         DB::transaction(function () use ($model, $data, $audit, $before): void {
             if (array_key_exists('role', $data)) {
                 $model->role = $data['role'];
@@ -176,13 +184,7 @@ class MembershipController extends Controller
 
         // Organisasi wajib menyisakan setidaknya satu admin aktif.
         if ($model->hasRole(Membership::ROLE_ADMIN) && $model->isActive()) {
-            $remainingAdmins = Membership::query()
-                ->where('role', Membership::ROLE_ADMIN)
-                ->where('status', Membership::STATUS_ACTIVE)
-                ->whereKeyNot($model->getKey())
-                ->count();
-
-            abort_if($remainingAdmins === 0, 422, 'Admin terakhir tidak bisa dihapus.');
+            $this->guardLastActiveAdmin($model);
         }
 
         DB::table('sessions')->where('user_id', $model->user_id)->delete();
@@ -231,6 +233,20 @@ class MembershipController extends Controller
             'message' => 'Password baru dibuat. Sampaikan langsung ke pengguna; nilai hanya tampil sekali ini.',
             'password' => $password,
         ]);
+    }
+
+    /**
+     * Organisasi wajib menyisakan setidaknya satu admin aktif.
+     */
+    private function guardLastActiveAdmin(Membership $membership): void
+    {
+        $remainingAdmins = Membership::query()
+            ->where('role', Membership::ROLE_ADMIN)
+            ->where('status', Membership::STATUS_ACTIVE)
+            ->whereKeyNot($membership->getKey())
+            ->count();
+
+        abort_if($remainingAdmins === 0, 422, 'Admin terakhir tidak bisa dihapus.');
     }
 
     private function activatePendingUser(Membership $membership, AuditRecorder $audit): void

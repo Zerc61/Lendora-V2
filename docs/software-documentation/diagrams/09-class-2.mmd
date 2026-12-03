@@ -1,0 +1,93 @@
+classDiagram
+    direction TB
+
+    class Organization {
+        +int id
+        +string slug
+    }
+    class User {
+        +int id
+        +string name
+    }
+    class Loan {
+        +int id
+        +string status
+        +starts_at
+        +ends_at
+        +due_at
+        +approved_at
+        +checked_out_at
+        +returned_at
+        +bool is_late
+    }
+    class LoanItem {
+        +int id
+        +int loan_id
+        +int asset_id
+    }
+    class LoanReservation {
+        +int id
+        +string status
+        +starts_at
+        +ends_at
+    }
+    class Asset {
+        +int id
+        +string code
+        +string condition
+    }
+    class AssetConditionRecord {
+        +int id
+        +string condition
+        +string source
+        +inspected_at
+    }
+    class Issue {
+        +int id
+        +string type
+        +string severity
+        +string status
+        +description
+    }
+    class MaintenanceTicket {
+        +int id
+        +string status
+        +string priority
+        +scheduled_start
+        +scheduled_end
+        +decimal estimated_cost
+        +decimal actual_cost
+    }
+    class MaintenanceLog {
+        +int id
+        +int ticket_id
+        +string action
+        +note
+        +decimal cost
+    }
+    class AuditEvent {
+        +int id
+        +string action
+        +string subject_type
+        +int subject_id
+        +before
+        +after
+    }
+
+    Organization "1" --> "*" Loan
+    User "1" --> "*" Loan : borrower
+    Loan "1" --> "*" LoanItem
+    Asset "1" --> "*" LoanItem
+    Loan "1" --> "*" LoanReservation
+    Asset "1" --> "*" LoanReservation
+    Loan "1" --> "*" AssetConditionRecord
+    Asset "1" --> "*" AssetConditionRecord
+    User "1" --> "*" AssetConditionRecord : inspected_by
+    Loan "0..1" --> "*" Issue
+    Asset "1" --> "*" Issue
+    Issue "0..1" --> "*" MaintenanceTicket
+    Asset "1" --> "*" MaintenanceTicket
+    MaintenanceTicket "1" --> "*" MaintenanceLog
+    User "1" --> "*" MaintenanceLog : actor
+    Organization "1" --> "*" AuditEvent
+    User "0..1" --> "*" AuditEvent : actor

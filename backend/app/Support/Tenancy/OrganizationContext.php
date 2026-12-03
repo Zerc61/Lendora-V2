@@ -4,6 +4,7 @@ namespace App\Support\Tenancy;
 
 use App\Models\Membership;
 use App\Models\Organization;
+use Illuminate\Support\Carbon;
 
 /**
  * Konteks organisasi aktif untuk satu request.
@@ -52,6 +53,15 @@ class OrganizationContext
     public function hasRole(string ...$roles): bool
     {
         return $this->membership !== null && in_array($this->membership->role, $roles, true);
+    }
+
+    /**
+     * Jam dinding organisasi aktif. Batas hari memakai zona ini, sedangkan
+     * timestamp tetap disimpan UTC.
+     */
+    public function now(): Carbon
+    {
+        return Carbon::now($this->organization?->timezone ?? config('app.timezone', 'UTC'));
     }
 
     public function clear(): void

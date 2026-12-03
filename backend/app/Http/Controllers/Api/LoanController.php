@@ -61,6 +61,7 @@ class LoanController extends Controller
                     $query->whereIn('status', [
                         Loan::STATUS_REJECTED,
                         Loan::STATUS_CANCELLED,
+                        Loan::STATUS_EXPIRED,
                         Loan::STATUS_RETURNED,
                     ])->orWhere(fn ($query) => $query
                         ->where('status', Loan::STATUS_APPROVED)

@@ -44,12 +44,24 @@ async function load() {
   }
 }
 
+// Hanya kirim field yang masih ditegakkan backend. Field no-op (approval,
+// inspeksi, notice perawatan) sudah dihapus dari kontrak.
+function buildPayload() {
+  const payload = { ...policy.value }
+  delete payload.organization_id
+  delete payload.require_approval
+  delete payload.require_pre_checkout_inspection
+  delete payload.require_post_return_inspection
+  delete payload.maintenance_notice_days
+  return payload
+}
+
 async function save() {
   if (!activeOrg.value) return
   saving.value = true
   saveError.value = null
   try {
-    await apiPatch(`/organizations/${activeOrg.value.id}/policy`, policy.value)
+    await apiPatch(`/organizations/${activeOrg.value.id}/policy`, buildPayload())
     toast.ok('Kebijakan berhasil disimpan.')
   } catch (e) {
     saveError.value = e instanceof ApiError ? e.message : 'Gagal menyimpan kebijakan.'
@@ -195,45 +207,6 @@ onMounted(async () => {
 
             <div class="toggle-field">
               <input
-                id="require-approval"
-                v-model="policy.require_approval"
-                type="checkbox"
-                class="toggle"
-              />
-              <label for="require-approval">
-                <strong>Wajib persetujuan operator</strong>
-                <span class="hint">Permintaan peminjaman harus disetujui sebelum diambil.</span>
-              </label>
-            </div>
-
-            <div class="toggle-field">
-              <input
-                id="require-pre-checkout"
-                v-model="policy.require_pre_checkout_inspection"
-                type="checkbox"
-                class="toggle"
-              />
-              <label for="require-pre-checkout">
-                <strong>Wajib inspeksi sebelum serah terima</strong>
-                <span class="hint">Kondisi aset dicatat saat checkout.</span>
-              </label>
-            </div>
-
-            <div class="toggle-field">
-              <input
-                id="require-post-return"
-                v-model="policy.require_post_return_inspection"
-                type="checkbox"
-                class="toggle"
-              />
-              <label for="require-post-return">
-                <strong>Wajib inspeksi setelah pengembalian</strong>
-                <span class="hint">Aset harus diinspeksi sebelum kembali aktif.</span>
-              </label>
-            </div>
-
-            <div class="toggle-field">
-              <input
                 id="allow-borrower-cancel"
                 v-model="policy.allow_borrower_cancel"
                 type="checkbox"
@@ -243,28 +216,6 @@ onMounted(async () => {
                 <strong>Peminjam dapat membatalkan</strong>
                 <span class="hint">Peminjam diizinkan membatalkan sendiri setelah disetujui.</span>
               </label>
-            </div>
-          </fieldset>
-        </article>
-
-        <article class="clause">
-          <p class="clause__index num" aria-hidden="true">PASAL 05</p>
-          <fieldset class="clause__fields">
-            <legend class="clause__title">Perawatan</legend>
-
-            <div class="field">
-              <label for="maintenance-notice">Pemberitahuan perawatan terjadwal (hari)</label>
-              <input
-                id="maintenance-notice"
-                v-model.number="policy.maintenance_notice_days"
-                class="input"
-                type="number"
-                min="1"
-              />
-              <p class="hint">
-                Berapa hari sebelumnya operator diberi tahu soal perawatan terjadwal yang
-                bertabrakan dengan pinjaman aktif.
-              </p>
             </div>
           </fieldset>
         </article>

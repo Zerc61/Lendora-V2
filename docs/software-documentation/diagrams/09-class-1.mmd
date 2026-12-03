@@ -1,0 +1,70 @@
+classDiagram
+    direction TB
+
+    class Organization {
+        +int id
+        +string name
+        +string slug
+        +string status
+        +string timezone
+        +string currency
+        +settings
+    }
+    class User {
+        +int id
+        +string name
+        +string email
+        +string status
+        +last_login_at
+    }
+    class Membership {
+        +int id
+        +string role
+        +string status
+        +joined_at
+    }
+    class OrganizationPolicy {
+        +int organization_id
+        +int max_loan_duration_days
+        +int max_active_loans
+        +int max_advance_days
+        +bool require_approval
+    }
+    class Category {
+        +int id
+        +string name
+        +string slug
+    }
+    class Location {
+        +int id
+        +string name
+        +int parent_id
+    }
+    class Asset {
+        +int id
+        +string code
+        +string name
+        +string lifecycle_status
+        +string condition
+        +string serial_number
+    }
+    class Attachment {
+        +int id
+        +string attachable_type
+        +int attachable_id
+        +string type
+        +string path
+        +string mime_type
+    }
+
+    Organization "1" --> "*" Membership
+    User "1" --> "*" Membership
+    Organization "1" --> "1" OrganizationPolicy
+    Organization "1" --> "*" Category
+    Organization "1" --> "*" Location
+    Organization "1" --> "*" Asset
+    Category "1" --> "*" Asset
+    Location "0..1" --> "*" Asset
+    Location "0..1" --> "*" Location : parent
+    Asset "1" --> "*" Attachment
+    User "1" --> "*" Attachment : uploaded_by

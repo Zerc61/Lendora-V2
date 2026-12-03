@@ -94,9 +94,10 @@ class LoanService
                 $policy = OrganizationPolicy::resolve($locked->organization_id);
                 $cutoff = now()->subHours($policy->pickup_window_hours);
 
-                // Lepaskan kunci loan yang sudah kedaluwarsa (turunan) supaya periode
-                // ini bebas. Status loan tetap `approved`; kedaluwarsa dihitung saat baca.
-                $this->releaseExpiredReservations($assetIds, $cutoff);
+                // Lepaskan kunci loan yang sudah kedaluwarsa dan tandai loan itu
+                // `expired` di dalam transaksi yang sama. Reservation `checked_out`
+                // tidak pernah terkena cutoff: loan masih memegang aset.
+                $this->releaseExpiredReservations($assetIds, $cutoff, $actor, $audit);
 
                 // Kunci baris aset, lalu hitung ulang konflik di dalam transaksi.
                 Asset::query()->whereIn('id', $assetIds)->lockForUpdate()->get();
@@ -219,13 +220,45 @@ class LoanService
     /**
      * @param  list<int>  $assetIds
      */
-    private function releaseExpiredReservations(array $assetIds, Carbon $cutoff): void
+    private function releaseExpiredReservations(array $assetIds, Carbon $cutoff, User $actor, AuditRecorder $audit): void
     {
-        LoanReservation::query()
-            ->whereIn('asset_id', $assetIds)
+        $expired = Loan::query()
+            ->whereIn('id', LoanReservation::query()
+                ->whereIn('asset_id', $assetIds)
+                ->where('status', Loan::STATUS_APPROVED)
+                ->whereHas('loan', fn ($loan) => $loan->where('approved_at', '<', $cutoff))
+                ->select('loan_id'))
             ->where('status', Loan::STATUS_APPROVED)
-            ->whereHas('loan', fn ($loan) => $loan->where('approved_at', '<', $cutoff))
-            ->delete();
+            ->where('approved_at', '<', $cutoff)
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($expired as $loan) {
+            // Loan kedaluwarsa melepas seluruh reservasinya, bukan hanya aset
+            // yang kebetulan diminta pada approval ini.
+            $released = LoanReservation::query()
+                ->where('loan_id', $loan->getKey())
+                ->where('status', Loan::STATUS_APPROVED)
+                ->delete();
+
+            if ($released === 0) {
+                continue;
+            }
+
+            $before = ['status' => $loan->status];
+
+            $loan->status = Loan::STATUS_EXPIRED;
+            $loan->save();
+
+            $audit->record(
+                action: 'loan.expired',
+                subject: $loan,
+                before: $before,
+                after: ['status' => $loan->status],
+                context: ['actor_id' => $actor->getKey(), 'cutoff' => $cutoff->toIso8601String()],
+                organization: $loan->organization,
+            );
+        }
     }
 
     private function assertTransition(Loan $loan, string $to): void

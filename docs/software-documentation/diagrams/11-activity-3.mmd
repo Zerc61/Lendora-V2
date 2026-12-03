@@ -1,0 +1,13 @@
+flowchart TD
+    S([Start]) --> A1[Operator pilih loan status requested]
+    A1 --> A2[Kirim POST /api/loans/id/approve]
+    A2 --> A3[Lock loan dan aset dengan lockForUpdate]
+    A3 --> A4[Lepaskan reservasi kedaluwarsa]
+    A4 --> A5[Evaluasi ketersediaan ulang]
+    A5 --> D1{Konflik reservasi?}
+    D1 -- Ya --> X1[Kembalikan error sudah dipesan] --> E([End])
+    D1 -- Tidak --> A6[Buat LoanReservation per aset]
+    A6 --> A7[Set approved_by, approved_at, due_at]
+    A7 --> A8[Catat audit loan.approved]
+    A8 --> A9[Kirim notifikasi loan.approved ke peminjam]
+    A9 --> E

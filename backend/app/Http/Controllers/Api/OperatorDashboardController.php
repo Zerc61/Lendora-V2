@@ -34,8 +34,11 @@ class OperatorDashboardController extends Controller
 
         $policy = OrganizationPolicy::resolve($context->id());
         $cutoff = now()->subHours($policy->pickup_window_hours);
-        $startOfDay = now()->startOfDay();
-        $endOfDay = now()->endOfDay();
+        // Batas hari mengikuti zona organisasi, lalu dikonversi ke UTC untuk
+        // dibandingkan dengan kolom timestampTz.
+        $localNow = $context->now();
+        $startOfDay = $localNow->copy()->startOfDay()->utc();
+        $endOfDay = $localNow->copy()->endOfDay()->utc();
 
         $awaitingApproval = Loan::query()
             ->where('status', Loan::STATUS_REQUESTED);

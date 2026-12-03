@@ -8,6 +8,7 @@ import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { auth, logout, refreshMe } from '../lib/auth'
 import { apiPost, apiPatch, ApiError } from '../lib/http'
+import { resolveAvatarUrl } from '../lib/avatar'
 import { roleLabel } from '../lib/roles'
 import PageHead from '../components/ui/PageHead.vue'
 
@@ -57,16 +58,8 @@ const avatarBusy = ref(false)
 const avatarError = ref(null)
 // Avatar error handling for profile page
 const profileAvatarError = ref(false)
-// Base URL for avatar
-const baseUrl = import.meta.env.VITE_APP_API_BASE
 // Computed avatar URL for profile
-const profileAvatarUrl = computed(() => {
-  if (!auth.user?.avatar_url) return null
-  if (auth.user.avatar_url.startsWith('http')) {
-    return auth.user.avatar_url
-  }
-  return baseUrl + auth.user.avatar_url
-})
+const profileAvatarUrl = computed(() => resolveAvatarUrl(auth.user?.avatar_url))
 
 const today = new Date().toISOString().slice(0, 10)
 

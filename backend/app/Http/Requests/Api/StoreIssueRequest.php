@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api;
 
 use App\Models\Issue;
+use App\Models\LoanItem;
 use App\Support\Tenancy\OrganizationContext;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
@@ -51,6 +52,25 @@ class StoreIssueRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
+                // loan_id hanya boleh menunjuk loan yang benar-benar memuat
+                // aset yang dilaporkan (A14).
+                $loanId = $this->input('loan_id');
+                $assetId = $this->input('asset_id');
+
+                if ($loanId !== null && $assetId !== null) {
+                    $linked = LoanItem::query()
+                        ->where('loan_id', (int) $loanId)
+                        ->where('asset_id', (int) $assetId)
+                        ->exists();
+
+                    if (! $linked) {
+                        $validator->errors()->add(
+                            'loan_id',
+                            'Loan ini tidak memuat aset yang dilaporkan.',
+                        );
+                    }
+                }
+
                 // M-4: severity kritis wajib disertai minimal satu foto.
                 if ($this->input('severity') !== Issue::SEVERITY_CRITICAL) {
                     return;

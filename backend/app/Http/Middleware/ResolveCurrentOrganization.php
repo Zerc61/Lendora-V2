@@ -29,6 +29,10 @@ class ResolveCurrentOrganization
 
             if ($membership?->organization !== null) {
                 $this->context->set($membership->organization, $membership);
+
+                // Disimpan sebelum konteks dibersihkan supaya audit penolakan
+                // (yang dirender setelah middleware unwind) tetap punya tenant.
+                $request->attributes->set('organization', $membership->organization);
             }
         }
 

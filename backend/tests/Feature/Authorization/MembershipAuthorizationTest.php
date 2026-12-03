@@ -242,6 +242,22 @@ class MembershipAuthorizationTest extends TestCase
         $this->assertDatabaseHas('memberships', ['id' => $membership->getKey()]);
     }
 
+    public function test_cannot_demote_or_deactivate_last_active_admin(): void
+    {
+        [$admin, $membership] = $this->memberWithRole(Membership::ROLE_ADMIN);
+
+        $this->actingAs($admin)
+            ->patchJson('/api/memberships/'.$membership->getKey(), ['role' => Membership::ROLE_BORROWER])
+            ->assertStatus(422);
+
+        $this->actingAs($admin)
+            ->patchJson('/api/memberships/'.$membership->getKey(), ['status' => Membership::STATUS_INACTIVE])
+            ->assertStatus(422);
+
+        $this->assertSame(Membership::ROLE_ADMIN, $membership->fresh()->role);
+        $this->assertSame(Membership::STATUS_ACTIVE, $membership->fresh()->status);
+    }
+
     public function test_borrower_cannot_remove_member(): void
     {
         [$borrower] = $this->memberWithRole(Membership::ROLE_BORROWER);

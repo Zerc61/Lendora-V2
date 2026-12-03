@@ -1,0 +1,14 @@
+flowchart TD
+    S([Start]) --> A1[Peminjam memilih aset dan periode]
+    A1 --> A2[Frontend cek ketersediaan GET /availability]
+    A2 --> D1{Aset tersedia?}
+    D1 -- Tidak --> X1[Tampilkan alasan penolakan] --> E([End])
+    D1 -- Ya --> A3[Kirim POST /api/loans]
+    A3 --> A4[LoanService evaluasi ketersediaan dalam transaksi]
+    A4 --> D2{Requestable?}
+    D2 -- Tidak --> X2[Kembalikan error validasi] --> E
+    D2 -- Ya --> A5[Buat Loan status requested]
+    A5 --> A6[Buat LoanItem per aset]
+    A6 --> A7[Catat audit loan.requested]
+    A7 --> A8[Kirim notifikasi loan.requested ke manajemen]
+    A8 --> E

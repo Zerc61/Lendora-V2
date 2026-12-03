@@ -195,7 +195,7 @@ Every feature below is implemented in the repository and reachable from the UI o
 - **Severity-driven lockout** — severity may only *raise* an asset's lifecycle rank: `medium` → `awaiting_inspection`, `high`/`critical` → `under_maintenance`. A `low` severity report never changes lifecycle, and severity can never downgrade an asset that is already worse off.
 - **Issue workflow** — `open → reviewing → resolved` or `dismissed`, with `reviewing → open` allowed. Resolution requires a resolution note; dismissal requires a reason. Only operators and admins may review, resolve, or dismiss. Borrowers see only the issues they reported; management sees all.
 - **Maintenance tickets** — created from an asset (optionally linked to one of its issues), one *blocking* ticket per asset ("Aset ini masih punya tiket perbaikan yang belum selesai"). Priority defaults to the linked issue's severity, otherwise `medium`. Creating a ticket moves the asset to `under_maintenance`.
-- **Ticket workflow** — `open → assigned → in_progress → awaiting_parts | awaiting_verification → resolved`, with cancellation available from most states and re-work from `awaiting_verification` back to `in_progress`. Every transition writes exactly one `maintenance_logs` row.
+- **Ticket workflow** — `open → assigned → in_progress → awaiting_parts | awaiting_verification → resolved`, with cancellation available from most states, resume from `awaiting_parts` back to `in_progress` or forward to `awaiting_verification`, and re-work from `awaiting_verification` to `in_progress`. Every transition writes exactly one `maintenance_logs` row.
 - **Four-eyes verification** — completion moves the ticket to `awaiting_verification` and the asset to `awaiting_inspection`. Verification must be performed by someone other than the assignee ("Teknisi yang mengerjakan tidak boleh memverifikasi hasilnya sendiri") and requires a resulting condition. A blocking condition fails verification and returns the asset to maintenance; a healthy condition resolves the ticket, returns the asset to `active`, and can auto-close the linked issue.
 - **Operator dashboard** — `GET /api/operator/today` returns four queues: awaiting pickup, due today, overdue, and awaiting inspection, each capped at 20 entries.
 
@@ -284,16 +284,10 @@ There is **no `role:` middleware** in this codebase. Authorization is enforced i
 
 Every 403/404 is recorded as an `access_denied` audit event before a generic JSON body is returned.
 
-### Known role-related inconsistencies (verified in code)
+### Role-related caveats (verified in code)
 
-These are real and currently in the repository:
-
-- **Reports page is reachable by operators but returns 403.** The frontend route `/admin/reports` allows `['admin','operator']`, while `/api/reports/*` is admin-only (`AnalyticsController::authorizeAdmin()`). An operator can navigate to the page and receive 403 from the API.
-- **Membership create and delete abilities are unreachable.** `MembershipPolicy` defines `create` and `delete`, but there is no `POST /api/memberships` or `DELETE /api/memberships/{id}` route. Members can only be added by public self-registration and deactivated by flipping status to `inactive`.
-- **`OrganizationPolicy::update()` is unreachable** — no `PATCH /api/organizations/{organization}` route exists.
-- **Notification routes are inside the tenant group** despite a comment claiming they are cross-organization, so a user with no active membership gets 403 instead of an empty list.
-- **Maintenance assignees are not role-filtered.** `AssignMaintenanceTicketRequest` only checks that the target has an active membership, so a borrower can be assigned as the "technician" (they still could not verify their own work, and only management can act on tickets anyway).
-- **`PATCH /api/organizations/{id}/policy` currently fails** with HTTP 500 due to an invalid audit call (`event:`/`metadata:` named parameters that do not exist on `AuditRecorder::record()`). The admin policy screen silently falls back to hard-coded defaults in the UI, so the failure is not visible to the user. See [Limitations](#limitations-and-project-status).
+- **Maintenance assignees are not role-filtered.** `AssignMaintenanceTicketRequest` only checks that the target has an active membership in the same organization, so a borrower can be assigned as the "technician". They still cannot verify their own work, and only management can act on tickets.
+- **The reports route and API both restrict to admins.** Frontend `/app/reports` uses `roles: ['admin']` and `/api/reports/*` calls `AnalyticsController::authorizeAdmin()`, so the two layers agree.
 
 ---
 
@@ -568,7 +562,7 @@ The schema deliberately depends on these features. SQLite and MySQL are **not** 
 | Mail | Configured as `log` by default; `LoanApproved` and `LoanRejected` are the only notifications that also declare the `mail` channel, and in local development they are written to the log |
 | Object storage (S3/R2) | Disk defined in `config/filesystems.php` but not used — attachments are written to the default local disk |
 | Redis / Memcached | Defined in config, unused |
-| Neon / any hosted Postgres | **Not connected.** `app/neon.ts` is a leftover 2-line file referencing `@neon/config/v1`, a package that is not in `package.json` and is imported nowhere |
+| Neon / any hosted Postgres | **Not connected.** The application targets the local PostgreSQL instance configured in `backend/.env` |
 | External APIs, SSO, webhooks | None |
 
 ---
@@ -630,7 +624,7 @@ Key architectural decisions visible in the code:
 | State | A single module-level reactive store (`src/lib/auth.js`) for user/role/organizations; a module-level `ref` for theme; per-view `ref`/`reactive` state everywhere else |
 | API layer | `src/lib/http.js` — `fetch`-based `apiGet/apiPost/apiPatch/apiDelete/apiBlob` with CSRF priming, single 419 retry, and an `ApiError` type carrying HTTP status, message, and Laravel validation errors |
 | Domain access | Thin facades: `src/lib/borrower.js` for the borrower endpoints, plus per-view calls elsewhere |
-| Shells | `layouts/UserShell.vue` (borrower: top bar, scroll progress, mobile bottom nav) and `layouts/AdminShell.vue` (fixed sidebar, organization switcher, drawer below 1024px) |
+| Shells | `layouts/AppShell.vue` (borrower: top bar, scroll progress, mobile bottom nav) and `layouts/AdminShell.vue` (fixed sidebar, organization switcher, drawer below 1024px) |
 | Design system | `src/styles/tokens.css` (monochrome palette, zero radius, motion timings, role accent colors) + `src/styles/base.css` (reset, typography, focus rings, 44px minimum targets, `.btn`, `.input`, `.panel`, `.link-sweep`, reduced-motion kill switch) |
 | Motion | `src/lib/motion.js` exposes `usePageMotion()` with `reveal`, `countTo`, `scrubProgress`, `parallax`, and an automatic `ctx.revert()` on unmount |
 
@@ -813,7 +807,6 @@ Lendora-V2/
     ├── package.json              Vue app manifest and scripts
     ├── vite.config.js            plugins, @ alias, /api dev proxy
     ├── index.html                SPA entry, lang="id", data-theme
-    ├── neon.ts                   leftover file — imports a package not in package.json (unreferenced)
     ├── DESAIN-INTERNAL.md        internal design contract (Indonesian)
     ├── public/brand/             runtime copies of the logo SVGs + favicon
     ├── dist/                     build output (not tracked)
@@ -829,8 +822,10 @@ Lendora-V2/
         │   ├── borrower.js       borrower dashboard/schedule/notification facade
         │   ├── format.js         date, price, relative time, status tone/label maps
         │   ├── motion.js         usePageMotion composable (GSAP + ScrollTrigger)
+        │   ├── avatar.js         resolve API-hosted avatar paths
+        │   ├── notifications.js  shared unread-count ref
         │   └── theme.js          light/dark theme ref
-        ├── layouts/               UserShell.vue, AdminShell.vue (+ deprecated AppShell.vue)
+        ├── layouts/               ShellHost.vue, AppShell.vue (borrower), AdminShell.vue (operator/admin)
         ├── components/            shared primitives, ui/ kit, borrower/ feature set
         ├── views/                 21 view components + landing/ (LandingView, landing.css, 4 components)
         └── styles/                tokens.css, base.css
@@ -858,7 +853,7 @@ Lendora-V2/
         │   └── Support/Tenancy/        OrganizationContext
         ├── database/
         │   ├── migrations/       22 migrations
-        │   ├── seeders/          DatabaseSeeder → FoundationSeeder (+ unhooked BulkAccountsSeeder)
+        │   ├── seeders/          DatabaseSeeder → FoundationSeeder + DemoProductSeeder (+ unhooked BulkAccountsSeeder)
         │   └── factories/        15 factories
         ├── tests/
         │   ├── Feature/          24 files, 213 tests
@@ -941,7 +936,7 @@ Then create the schema and the demo accounts:
 
 ```bash
 php artisan migrate --force
-php artisan db:seed          # runs FoundationSeeder
+php artisan db:seed          # runs FoundationSeeder + DemoProductSeeder
 php artisan storage:link     # optional; attachments are served through /api/attachments/{id}
 ```
 
@@ -954,6 +949,12 @@ php artisan storage:link     # optional; attachments are served through /api/att
 | `borrower@lendora.test` | `kantor-pusat` | borrower | |
 | `admin.kota@lendora.test` | `perpustakaan-kota` | admin | Useful for verifying tenant isolation |
 | `pending@lendora.test` | `kantor-pusat` | borrower | Membership `invited`, user `pending` — cannot log in until activated |
+
+`DemoProductSeeder` is wired into `DatabaseSeeder` and creates ten photo-backed demo assets (`PRD-0001`–`PRD-0010`) in `kantor-pusat`, complete with descriptions, categories, locations, serial numbers, purchase data, warranty, and notes. The source photos live in `database/seeders/products/` and are copied into private attachment storage when seeded. To seed only the product catalog:
+
+```bash
+php artisan db:seed --class=DemoProductSeeder
+```
 
 A larger load-test seeder also exists (`BulkAccountsSeeder`: 150 users across 3 organizations) but is intentionally **not** wired into `DatabaseSeeder`. Run it explicitly if you want it:
 
@@ -1011,6 +1012,7 @@ php artisan schedule:work
 | Format the SPA | `npm run format` | `app/` |
 | Run the API | `php artisan serve` | `app/backend/` |
 | Bootstrap the backend | `composer run setup` | `app/backend/` |
+| Seed demo products with photos | `php artisan db:seed --class=DemoProductSeeder` | `app/backend/` |
 | Run the test suite | `composer run test` or `php artisan test` | `app/backend/` |
 | Check code style | `vendor/bin/pint --test` | `app/backend/` |
 | Fix code style | `vendor/bin/pint` | `app/backend/` |
@@ -1306,7 +1308,6 @@ This section describes the controls that exist. It is **not** a security certifi
 | `users.status` is only checked at login | A user deactivated mid-session keeps access unless their **membership** is deactivated, which is the mechanism that actually revokes sessions |
 | No 2FA or password complexity policy beyond `Password::defaults()` | — |
 | `APP_DEBUG=true` in `.env.example` | Must be `false` outside local development |
-| Notification routes sit inside the tenant middleware group | A user with no active membership gets 403 instead of an empty list; comments and code disagree |
 | No rate limiting outside login and register | Reports, exports, and availability checks are unthrottled |
 | `APP_LOCALE=en` while all user-facing copy is Indonesian | Not a security issue, but a correctness one |
 
@@ -1319,30 +1320,22 @@ This section describes the controls that exist. It is **not** a security certifi
 | Aspect | Detail |
 | --- | --- |
 | Framework | PHPUnit 12.5.38 (declared `^12.5.12`), driven through `php artisan test` |
-| Suites | `tests/Unit` (5 files) and `tests/Feature` (24 files) |
+| Suites | `tests/Unit` (3 files) and `tests/Feature` (27 files) |
 | Test database | PostgreSQL `lendora_v2_test`, `RefreshDatabase` per test file, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`, `SESSION_DRIVER=array`, `BCRYPT_ROUNDS=4` |
 | Base classes | `Tests\TestCase` plus `Tests\Support\TenantTestCase`, which provisions an active organization, memberships, and an organization context |
 | Factories | 15 Eloquent factories with state helpers for roles, statuses, and lifecycle stages |
 
-**Verified run** — executed against this repository on 2026-10-13 with `php artisan test`:
+**Verified run** — executed against this repository on 2026-12-03 with `php artisan test` on an isolated PostgreSQL schema:
 
 ```text
-tests: 258   passed: 250   failed: 2   errors: 6
-assertions: 1138   duration: 35.5s
+tests: 286   passed: 286   assertions: 1285   duration: 27.8s
 ```
 
-The 8 non-passing cases are all in two unit-test files:
-
-| File | Cases | Symptom |
-| --- | --- | --- |
-| `tests/Unit/Services/Lending/LoanServiceTest.php` | 6 errors | Every case errors in the test's `setUp` at line 81 with `Call to undefined method MockObject_NotificationDispatcher::shouldReceive()` — the mock is created without a `Mockery::mock()` expectation API, so the whole class fails before any assertion runs |
-| `tests/Unit/Services/Lending/AvailabilityServiceTest.php` | 2 failures | `test_approved_reservation_blocks_period` and `test_multiple_assets_evaluated_independently` assert availability is `false` and get `true` |
-
-All 213 feature tests pass. That means the HTTP surface, tenancy isolation, RBAC, lending lifecycle, handover operations, issue and maintenance workflows, append-only guarantees, notifications, and the query-budget guards are green.
+All tests pass. That covers the HTTP surface, tenancy isolation, RBAC, lending lifecycle, handover operations, issue and maintenance workflows, append-only guarantees, notifications, reporting periods, and the query-budget guards.
 
 **Coverage reporting is not configured.** `phpunit.xml` declares a coverage `<source>` but no `<report>` section and no coverage driver flag, so no coverage number can honestly be quoted here.
 
-**Not covered by tests:** the two controllers `BorrowerDashboardController` and `NotificationController` have no dedicated test class (they are exercised indirectly through `BorrowerDashboardTest` and `BorrowerNotificationTest`), email delivery, CSV streaming edge cases, and every scheduled-command path beyond `lending:remind-borrowers`.
+**Not covered by tests:** `BorrowerDashboardController` and `NotificationController` have no dedicated test class (they are exercised indirectly through `BorrowerDashboardTest` and `BorrowerNotificationTest`), email delivery, CSV streaming edge cases, and every scheduled-command path beyond `lending:remind-borrowers`.
 
 ### Query-budget tests
 
@@ -1378,45 +1371,28 @@ Lendora V2 is a working, tested vertical slice of an asset-and-lending platform.
 
 | Issue | Impact | Where |
 | --- | --- | --- |
-| **Policy update endpoint returns HTTP 500** | `PATCH /api/organizations/{organization}/policy` calls `AuditRecorder::record()` with named arguments (`event:`, `metadata:`) that do not exist on that method, so every successful policy write throws `Error: Unknown named parameter $event`. The admin policy screen silently falls back to hard-coded defaults, masking the failure | `app/backend/app/Http/Controllers/Api/OrganizationPolicyController.php` |
-| **Registering without an organization slug is a confusing 404** | `organization_slug` is validated as `nullable`, but the controller reads `$data['organization_slug']` unguarded; omitting it raises an undefined-key warning and falls through to `firstOrFail()`, so the client gets a bare 404 instead of a validation message. The shipped registration form marks the field required, which masks this | `app/backend/app/Http/Controllers/Api/AuthController.php` |
-| **`organization_policy.updated` audit action is never written** | Consequence of the above | same |
-| **Two unit-test files are red** | 6 errors + 2 failures in `LoanServiceTest` and `AvailabilityServiceTest` (details in [Testing](#testing-and-quality-assurance)) | `app/backend/tests/Unit/Services/Lending/` |
-| **Two attachment write paths** | `AttachmentStore` is the intended single door, but `AssetController::storePhotos()` duplicates the same logic inline with the same storage layout | `app/backend/app/Http/Controllers/Api/AssetController.php`, `.../Services/Attachments/AttachmentStore.php` |
-| **Reports page is reachable by operators but returns 403** | Frontend route allows `operator`, backend is admin-only | `app/src/router/index.js`, `.../Api/AnalyticsController.php` |
-| **Cross-shell route names in a few links** | Borrower detail pages and the issues list use admin route names in their back links and primary action, so the guard redirects borrowers to their home instead of the intended list | `LoanDetailView.vue`, `IssueDetailView.vue`, `IssuesView.vue`, `UserShell.vue` mobile bottom nav |
-| **Dashboard deep links lose their filter** | `BorrowerDashboard` links pass `?status=…`, but `LoansView` does not read `route.query` | `BorrowerDashboard.vue`, `LoansView.vue` |
-| **Invalid CSS transitions** | `transition: background var(--ln-motion-fast), …` is missing `var()`, so those transitions are ignored | `LoanCalendar.vue`, `NotificationCenter.vue` |
-| **Split theme state** | Two localStorage keys (`ln-theme` and `lendora-theme`) and two sources of truth; toggling on the landing page does not update the app shells | `lib/theme.js`, `landing/LandingView.vue` |
-| **`ErrorState` has no `actions` slot** | The borrower's "reload" action passed as a slot never renders | `BorrowerDashboard.vue`, `components/ErrorState.vue` |
-| **Missing mono font** | `--ln-font-mono` names JetBrains Mono, which is never bundled, so it always falls back | `app/src/styles/tokens.css` |
-| **Orphaned files** | `app/neon.ts` imports a package not in `package.json`; `layouts/AppShell.vue` is deprecated and unreferenced; `app/backend/README.md` is stock Laravel boilerplate; `app/README.md` is stock Vue scaffold boilerplate | see [Project Structure](#project-structure) |
+| **Missing mono font** | `--ln-font-mono` names JetBrains Mono, which is never bundled, so it always falls back | `src/styles/tokens.css` |
+| **Stock Laravel README in the backend** | `backend/README.md` is still framework boilerplate and does not describe this application | `backend/README.md` |
 
 ### Functionality that is defined but not enforced
 
 | Item | Status |
 | --- | --- |
-| `require_approval` | Read and exposed, but never consulted — `false` does not auto-approve loans |
-| `require_pre_checkout_inspection` | Exposed only; the checkout flow does not consult it |
-| `require_post_return_inspection` | Exposed only; returned assets always go to `awaiting_inspection` regardless |
-| `allow_renewal` | Exposed only; there is **no renewal endpoint, transition, or UI** |
-| `maintenance_notice_days` | Exposed only; not used in scheduling or reminders |
-| Retirement safety checks | Retiring does not yet verify the absence of active loans or blocking tickets (acknowledged TODO in the controller; both services now exist) |
-| Availability vs maintenance | `AvailabilityService` does **not** consider open maintenance tickets as a blocking factor (lifecycle status covers it implicitly, but not ticket state) |
+| `require_approval`, `require_pre_checkout_inspection`, `require_post_return_inspection`, `maintenance_notice_days` | Database columns remain for backward compatibility, but the API resource and admin UI no longer expose them because no service enforces them |
+| `allow_renewal` | Column remains; there is **no renewal endpoint, transition, or UI** |
+| Availability vs maintenance | An open ticket moves the asset to `under_maintenance`, which availability already rejects. Ticket rows themselves are not queried by `AvailabilityService` |
 
 ### Not implemented
 
 | Area | Gap |
 | --- | --- |
 | Email / SMS delivery | In-app notifications only. `LoanApproved` and `LoanRejected` declare a `mail` channel, but `MAIL_MAILER=log` by default and no other notification does |
-| Renewals / extensions | Policy flag exists, nothing else |
+| Renewals / extensions | Database column only; no endpoint, transition, or UI |
 | Recurring loans | — |
 | Barcode / QR | — |
 | Bulk operations | Assets are created one at a time |
-| Audit log viewer | Events are written and readable only via the database |
 | Calendar export (ICS) | — |
 | Internationalization | No i18n layer; all UI copy is hardcoded Indonesian |
-| Dark mode | Tokens and a theme mechanism exist, but only the landing page has a working toggle |
 | API versioning | No version prefix |
 | API documentation generator | This README is the only API documentation |
 | CI/CD, Docker, deployment config | None in the repository |
@@ -1428,10 +1404,10 @@ Lendora V2 is a working, tested vertical slice of an asset-and-lending platform.
 
 ### Repository-level status
 
-- Default branch `main`, 28 commits, single remote `git@github.com:Zerc61/Lendora-V2.git`.
+- Default branch `main`, single remote `git@github.com:Zerc61/Lendora-V2.git`.
 - **No LICENSE file** — the project license has not been decided.
-- **No CI**, no `CONTRIBUTING.md`, no `SECURITY.md`, no `CODEOWNERS`, no `docs/` folder.
-- Working tree is currently dirty (modified and untracked files present).
+- **No CI**, no `CONTRIBUTING.md`, no `SECURITY.md`, no `CODEOWNERS`.
+- Audit reports live under `docs/audit/`.
 - The design contracts referenced by test comments (ADR-002/003/007, constraint specs CS-01…CS-12, OD-33, M-1…M-7, Testing Strategy A–G) are **cited but not written down anywhere in the repository**. They are discoverable only as comments in the test suite.
 
 ---
@@ -1444,7 +1420,7 @@ The only roadmap that exists in this repository is the audit report at `.kilo/pl
 
 | Item | Evidence |
 | --- | --- |
-| PHPUnit tests for `AvailabilityService`, `LoanService` | 258 test cases now exist |
+| PHPUnit tests for `AvailabilityService`, `LoanService` | 286 test cases now exist |
 | Laravel Pint installed | `laravel/pint ^1.27` in `require-dev` |
 | TypeScript `strict: true` in the frontend | `app/tsconfig.json` |
 | Phase work: asset management, lending engine, handover, maintenance, notifications, analytics, organization policy, borrower dashboard, UI polish | Phase-labelled commits (`feat(web): Fase 10 …`) and the full module set in `app/` |
@@ -1507,7 +1483,7 @@ There is **no `CONTRIBUTING.md`, no CI, and no issue/PR templates** in this repo
 # backend
 cd app/backend
 vendor/bin/pint                 # format
-composer run test               # 258 cases; 8 are known red (see Testing)
+composer run test               # 286 cases; all green
 
 # frontend
 cd app
@@ -1574,7 +1550,7 @@ Everything in this document was derived from the repository itself. To be explic
 
 **Verified by reading the code:** all role names and permissions (policies, controller guards, route middleware), all 70 routes, all 24 tables and their constraints, all status vocabularies and state transitions, all validation rules, all services, seeders, factories, notification keys, and audit actions, plus the frontend route table, view inventory, API layer, and design system.
 
-**Verified by running commands:** `php artisan --version` (13.35.0), `php -v` (8.4.26), `composer --version` (2.10.3), `psql --version` (17.11), `php artisan route:list --path=api` (70 routes), `php artisan test` (258 tests: 250 passed, 2 failed, 6 errors), installed `package-lock.json` versions, and the absence of CI, license, contribution guide, and screenshots.
+**Verified by running commands:** `php artisan --version` (13.35.0), `php -v` (8.4.26), `composer --version` (2.10.3), `psql --version` (17.11), `php artisan route:list --path=api` (70 routes), `php artisan test` (286 tests: 286 passed, 1285 assertions), installed `package-lock.json` versions, and the absence of CI, license, contribution guide, and screenshots.
 
 **Explicitly unverified / not claimed:**
 

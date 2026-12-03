@@ -22,7 +22,7 @@ const rateLimit = reactive({
   BLOCK_TIME_MS: 15 * 60 * 1000, // 15 minutes
 })
 
-function reset() {
+export function resetAuth() {
   auth.user = null
   auth.role = null
   auth.organizations = []
@@ -43,12 +43,15 @@ export async function bootstrap() {
   }
   try {
     applyPayload(await apiGet('/me'))
-  } catch {
-    // 401 artinya belum login. Skenario lain (server mati) juga perlu
-    // membiarkan halaman login tampil dengan pesan, bukan menggantung.
-    reset()
-  } finally {
     auth.ready = true
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      // 401: belum login. Siapkan state kosong dan tandai siap.
+      resetAuth()
+      auth.ready = true
+    }
+    // Gangguan jaringan/server: biarkan ready=false agar navigasi
+    // berikutnya mencoba lagi, bukan memperlakukan outage sebagai logout.
   }
 }
 
@@ -158,7 +161,7 @@ export async function logout() {
   try {
     await apiPost('/logout')
   } finally {
-    reset()
+    resetAuth()
   }
 }
 

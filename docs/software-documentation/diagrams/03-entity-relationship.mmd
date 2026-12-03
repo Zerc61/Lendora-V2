@@ -1,0 +1,73 @@
+erDiagram
+    Organization ||--o{ Membership : "memiliki"
+    Organization ||--o{ OrganizationPolicy : "satu kebijakan"
+    Organization ||--o{ Asset : "memiliki"
+    Organization ||--o{ Category : "memiliki"
+    Organization ||--o{ Location : "memiliki"
+    Organization ||--o{ Loan : "memiliki"
+    Organization ||--o{ Issue : "memiliki"
+    Organization ||--o{ MaintenanceTicket : "memiliki"
+    Organization ||--o{ AuditEvent : "mencatat"
+    Organization ||--o{ Attachment : "miliki"
+
+    User ||--o{ Membership : "punya"
+    User ||--o{ Loan : "meminjam (borrower)"
+    User ||--o{ Issue : "melaporkan (reporter)"
+    User ||--o{ AssetConditionRecord : "memeriksa (inspector)"
+    User ||--o{ MaintenanceLog : "melakukan (actor)"
+
+    Membership }o--|| Organization : "tergabung dalam"
+    Membership }o--|| User : "milik pengguna"
+
+    Asset ||--o{ LoanItem : "terdapat dalam"
+    Asset ||--o{ AssetConditionRecord : "memiliki riwayat"
+    Asset ||--o{ Issue : "memiliki masalah"
+    Asset ||--o{ MaintenanceTicket : "memiliki tiket"
+    Asset ||--o{ Attachment : "memiliki foto"
+    Asset }o--|| Category : "tergolong dalam"
+    Asset }o--|| Location : "disimpan di"
+
+    Loan ||--o{ LoanItem : "memuat"
+    Loan ||--o{ LoanReservation : "membuat reservasi"
+    Loan ||--o{ AssetConditionRecord : "mencatat kondisi"
+    Loan ||--o{ Issue : "terkait masalah"
+    Loan }o--|| User : "peminjam (borrower)"
+    Loan }o--|| User : "disetujui oleh (approver)"
+    Loan }o--|| User : "diserahkan oleh (checkout)"
+    Loan }o--|| User : "dikembalikan oleh (return)"
+
+    LoanItem }o--|| Asset : "merujuk aset"
+    LoanItem }o--|| Loan : "milik pinjaman"
+
+    LoanReservation }o--|| Loan : "milik pinjaman"
+    LoanReservation }o--|| Asset : "reservasi aset"
+
+    Issue }o--|| Asset : "terkait aset"
+    Issue }o--|| Loan : "terkait pinjaman (opsional)"
+    Issue }o--|| User : "dilaporkan oleh"
+    Issue }o--|| User : "ditangani oleh (assignee)"
+    Issue }o--|| User : "diselesaikan oleh (resolver)"
+    Issue ||--o{ MaintenanceTicket : "dapat menghasilkan"
+    Issue ||--o{ Attachment : "memiliki foto"
+
+    MaintenanceTicket ||--o{ MaintenanceLog : "mencatat log"
+    MaintenanceTicket }o--|| Asset : "perbaikan aset"
+    MaintenanceTicket }o--|| Issue : "terkait issue (opsional)"
+    MaintenanceTicket }o--|| User : "ditugaskan kepada (assignee)"
+
+    MaintenanceLog }o--|| MaintenanceTicket : "milik tiket"
+    MaintenanceLog }o--|| User : "dilakukan oleh (actor)"
+
+    AssetConditionRecord }o--|| Asset : "kondisi aset"
+    AssetConditionRecord }o--|| Loan : "terkait pinjaman (opsional)"
+    AssetConditionRecord }o--|| MaintenanceTicket : "terkait tiket (opsional)"
+    AssetConditionRecord }o--|| User : " diperiksa oleh (inspector)"
+    AssetConditionRecord ||--o{ Attachment : "memiliki foto"
+
+    Attachment }o--|| User : "diunggah oleh"
+    Attachment ||--o{ Asset : "polimorfik (attachable)"
+    Attachment ||--o{ Issue : "polimorfik (attachable)"
+    Attachment ||--o{ AssetConditionRecord : "polimorfik (attachable)"
+
+    AuditEvent }o--|| Organization : "terkait organisasi"
+    AuditEvent }o--|| User : "dilakukan oleh (actor)"

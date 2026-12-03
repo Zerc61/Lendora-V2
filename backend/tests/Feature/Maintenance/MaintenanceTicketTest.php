@@ -288,6 +288,52 @@ class MaintenanceTicketTest extends TenantTestCase
         $this->assertSame(Asset::LIFECYCLE_AWAITING_INSPECTION, $asset->fresh()->lifecycle_status);
     }
 
+    public function test_awaiting_parts_can_resume_work(): void
+    {
+        $asset = $this->asset();
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+        $ticket = $this->ticket($asset, ['status' => MaintenanceTicket::STATUS_AWAITING_PARTS]);
+
+        $this->actingAs($operator)
+            ->postJson('/api/maintenance-tickets/'.$ticket->getKey().'/start')
+            ->assertOk()
+            ->assertJsonPath('data.status', MaintenanceTicket::STATUS_IN_PROGRESS);
+
+        $this->assertDatabaseHas('maintenance_logs', [
+            'ticket_id' => $ticket->getKey(),
+            'action' => MaintenanceLog::ACTION_STARTED,
+        ]);
+    }
+
+    public function test_awaiting_parts_can_move_to_verification(): void
+    {
+        $asset = $this->asset();
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+        $ticket = $this->ticket($asset, ['status' => MaintenanceTicket::STATUS_AWAITING_PARTS]);
+
+        $this->actingAs($operator)
+            ->postJson('/api/maintenance-tickets/'.$ticket->getKey().'/complete', ['note' => 'Komponen sudah datang.'])
+            ->assertOk()
+            ->assertJsonPath('data.status', MaintenanceTicket::STATUS_AWAITING_VERIFICATION);
+    }
+
+    public function test_completing_work_does_not_revive_a_retired_asset(): void
+    {
+        $asset = $this->asset();
+        $asset->lifecycle_status = Asset::LIFECYCLE_RETIRED;
+        $asset->save();
+
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+        $ticket = $this->ticket($asset, ['status' => MaintenanceTicket::STATUS_IN_PROGRESS]);
+
+        $this->actingAs($operator)
+            ->postJson('/api/maintenance-tickets/'.$ticket->getKey().'/complete', ['note' => 'Selesai.'])
+            ->assertOk()
+            ->assertJsonPath('data.status', MaintenanceTicket::STATUS_AWAITING_VERIFICATION);
+
+        $this->assertSame(Asset::LIFECYCLE_RETIRED, $asset->fresh()->lifecycle_status);
+    }
+
     public function test_invalid_transitions_are_rejected(): void
     {
         $asset = $this->asset();

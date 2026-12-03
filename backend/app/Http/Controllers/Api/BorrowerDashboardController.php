@@ -34,9 +34,10 @@ class BorrowerDashboardController extends Controller
     public function overview(Request $request): JsonResponse
     {
         $user = $request->user();
-        $policy = OrganizationPolicy::resolve(app(OrganizationContext::class)->id());
+        $context = app(OrganizationContext::class);
+        $policy = OrganizationPolicy::resolve($context->id());
         $cutoff = now()->subHours($policy->pickup_window_hours);
-        $dueLimit = now()->addDays(self::DUE_SOON_DAYS)->endOfDay();
+        $dueLimit = $context->now()->addDays(self::DUE_SOON_DAYS)->endOfDay()->utc();
 
         $scope = fn () => Loan::query()->where('borrower_id', $user->getKey());
 
@@ -93,20 +94,29 @@ class BorrowerDashboardController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        $from = isset($validated['from'])
-            ? Carbon::createFromFormat('Y-m-d', $validated['from'])->startOfDay()
-            : now()->startOfMonth();
-        $to = isset($validated['to'])
-            ? Carbon::createFromFormat('Y-m-d', $validated['to'])->endOfDay()
-            : now()->endOfMonth();
+        $context = app(OrganizationContext::class);
+        $timezone = $context->now()->getTimezone();
+        $localNow = $context->now();
 
-        if ($to->lessThan($from)) {
+        $fromLocal = isset($validated['from'])
+            ? Carbon::createFromFormat('Y-m-d', $validated['from'], $timezone)->startOfDay()
+            : $localNow->copy()->startOfMonth();
+        $toLocal = isset($validated['to'])
+            ? Carbon::createFromFormat('Y-m-d', $validated['to'], $timezone)->endOfDay()
+            : $localNow->copy()->endOfMonth();
+
+        if ($toLocal->lessThan($fromLocal)) {
             abort(422, 'Rentang tanggal tidak valid.');
         }
 
-        if ($from->diffInDays($to) > 62) {
+        if ($fromLocal->diffInDays($toLocal) > 62) {
             abort(422, 'Rentang kalender maksimal 62 hari.');
         }
+
+        // Tanggal pengguna adalah hari dinding organisasi; ubah ke UTC untuk
+        // perbandingan dengan kolom timestampTz.
+        $from = $fromLocal->copy()->utc();
+        $to = $toLocal->copy()->utc();
 
         $loans = Loan::query()
             ->where('borrower_id', $request->user()->getKey())
@@ -121,8 +131,8 @@ class BorrowerDashboardController extends Controller
             ->get();
 
         return response()->json([
-            'from' => $from->format('Y-m-d'),
-            'to' => $to->format('Y-m-d'),
+            'from' => $fromLocal->format('Y-m-d'),
+            'to' => $toLocal->format('Y-m-d'),
             'due_soon_days' => self::DUE_SOON_DAYS,
             'events' => $loans
                 ->flatMap(fn (Loan $loan): array => $this->events($loan))
@@ -250,7 +260,7 @@ class BorrowerDashboardController extends Controller
                 'done' => $status === Loan::STATUS_RETURNED,
                 'is_overdue' => $loan->isOverdue(),
                 'is_due_soon' => $status === Loan::STATUS_CHECKED_OUT
-                    && $loan->due_at->lessThanOrEqualTo(now()->addDays(self::DUE_SOON_DAYS)->endOfDay()),
+                    && $loan->due_at->lessThanOrEqualTo($this->dueSoonLimit()),
             ];
         }
 
@@ -260,5 +270,13 @@ class BorrowerDashboardController extends Controller
     private function pickupWindow(Loan $loan): int
     {
         return OrganizationPolicy::resolve($loan->organization_id)->pickup_window_hours;
+    }
+
+    private function dueSoonLimit(): Carbon
+    {
+        return app(OrganizationContext::class)->now()
+            ->addDays(self::DUE_SOON_DAYS)
+            ->endOfDay()
+            ->utc();
     }
 }

@@ -1,0 +1,40 @@
+sequenceDiagram
+    autonumber
+    actor B as Peminjam
+    participant F as Frontend (Vue SPA)
+    participant A as API (Laravel)
+    participant C as LoanController
+    participant S as LoanService
+    participant AS as AvailabilityService
+    participant DB as PostgreSQL
+    participant N as NotificationDispatcher
+
+    B->>F: Pilih aset + periode (starts_at, ends_at)
+    F->>A: GET /api/assets/{id}/availability
+    A->>AS: evaluate(assetIds, start, end, borrower)
+    AS->>DB: Cek lifecycle + reservations + policy
+    DB-->>AS: Hasil ketersediaan
+    AS-->>A: requestable, alasan, assets
+    A-->>F: Ketersediaan per aset
+    F-->>B: Tampilkan apakah dapat diminta
+
+    B->>F: Ajukan pinjam (1-20 aset)
+    F->>A: POST /api/loans
+    A->>C: LoanController@store
+    C->>S: create(borrower, attributes, assetIds, audit)
+    S->>AS: evaluate() dalam transaksi
+    alt Tidak requestable
+        S-->>C: ValidationException
+        C-->>A: Error validasi
+        A-->>F: Error
+        F-->>B: Tampilkan alasan
+    else Requestable
+        S->>DB: INSERT loans (status=requested)
+        S->>DB: INSERT loan_items per aset
+        S->>DB: INSERT audit_events (loan.requested)
+        S-->>C: Loan objek
+        C-->>A: LoanResource
+        A-->>F: JSON respons
+        F-->>B: Konfirmasi permintaan
+    end
+    S->>N: loanRequested(loan, borrower) (setelah commit)

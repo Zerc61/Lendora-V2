@@ -1,0 +1,48 @@
+sequenceDiagram
+    autonumber
+    actor Op as Operator
+    participant F as Frontend
+    participant A as API
+    participant C as LoanController
+    participant OS as OperationsService
+    participant AS as AttachmentStore
+    participant DB as PostgreSQL
+    participant N as NotificationDispatcher
+
+    Op->>F: Catat kondisi setiap aset (checkout)
+    F->>A: POST /api/loans/{id}/checkout
+    A->>C: LoanController@checkout
+    C->>OS: checkout(loan, actor, items, audit)
+    OS->>DB: Lock loan + assets
+    OS->>DB: Cek jendela pengambilan
+    alt Jendela lewat
+        OS-->>C: Error "Jendela pengambilan sudah lewat"
+        C-->>A: Error 422
+        A-->>F: Error
+        F-->>Op: Tampilkan error
+    else Jendela terbuka
+        alt Ada kondisi poor
+            OS-->>C: Error "checkout ditahan untuk inspeksi"
+            C-->>A: Error 422
+            A-->>F: Error
+            F-->>Op: Tampilkan peringatan inspeksi
+        else Ada kondisi unserviceable
+            OS->>DB: Aset ke under_maintenance
+            OS->>DB: Batalkan checkout
+            OS-->>C: Error "checkout dibatalkan"
+            C-->>A: Error 422
+            A-->>F: Error
+            F-->>Op: Tampilkan pembatalan
+        else Semua baik
+            OS->>DB: INSERT asset_condition_records per aset
+            OS->>AS: Simpan foto
+            OS->>DB: UPDATE loans (status=checked_out)
+            OS->>DB: UPDATE loan_reservations (status=checked_out)
+            OS->>DB: INSERT audit_events (loan.checked_out)
+            OS-->>C: Loan checked_out
+            C-->>A: LoanResource
+            A-->>F: JSON respons
+            F-->>Op: Konfirmasi serah terima
+        end
+    end
+    OS->>N: loanCheckedOut(loan) (setelah commit)

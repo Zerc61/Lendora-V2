@@ -1,0 +1,37 @@
+sequenceDiagram
+    autonumber
+    actor Op as Operator
+    participant F as Frontend
+    participant A as API
+    participant C as LoanController
+    participant S as LoanService
+    participant AS as AvailabilityService
+    participant DB as PostgreSQL
+    participant N as NotificationDispatcher
+
+    Op->>F: Pilih loan status requested
+    F->>A: POST /api/loans/{id}/approve
+    A->>C: LoanController@approve
+    C->>S: approve(loan, actor, audit)
+    S->>DB: Lock loan (lockForUpdate)
+    S->>DB: Release expired reservations
+    S->>DB: Lock assets (lockForUpdate)
+    S->>AS: evaluate(assetIds, start, end, null)
+    AS->>DB: Cek reservation overlap
+    DB-->>AS: Hasil ketersediaan
+    AS-->>S: available per asset
+    alt Konflik reservasi
+        S-->>C: ValidationException (23P01)
+        C-->>A: Error "sudah dipesan"
+        A-->>F: Error
+        F-->>Op: Tampilkan konflik
+    else Tidak ada konflik
+        S->>DB: UPDATE loans (status=approved, approved_by, approved_at, due_at)
+        S->>DB: INSERT loan_reservations per aset
+        S->>DB: INSERT audit_events (loan.approved)
+        S-->>C: Loan disetujui
+        C-->>A: LoanResource
+        A-->>F: JSON respons
+        F-->>Op: Konfirmasi persetujuan
+    end
+    S->>N: loanApproved(loan) (setelah commit)

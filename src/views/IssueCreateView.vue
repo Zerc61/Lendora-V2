@@ -169,6 +169,8 @@ async function searchAssets() {
 
 function addPhotos(event) {
   photos.value.push(...Array.from(event.target.files ?? []))
+  // Izinkan memilih berkas yang sama lagi setelah dihapus.
+  event.target.value = ''
 }
 
 function removePhoto(index) {

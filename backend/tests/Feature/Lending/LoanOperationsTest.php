@@ -6,11 +6,13 @@ use App\Models\Asset;
 use App\Models\AssetConditionRecord;
 use App\Models\Loan;
 use App\Models\LoanItem;
+use App\Models\LoanReservation;
 use App\Models\Membership;
 use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\TenantTestCase;
 
@@ -95,6 +97,36 @@ class LoanOperationsTest extends TenantTestCase
         $this->assertSame(Asset::LIFECYCLE_ACTIVE, $asset->fresh()->lifecycle_status);
     }
 
+    public function test_checkout_marks_reservations_checked_out_and_checkin_removes_them(): void
+    {
+        $asset = $this->asset();
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+
+        $loan = $this->loan('approved', [$asset], $borrower);
+
+        $reservation = LoanReservation::factory()->create([
+            'organization_id' => $this->organization->getKey(),
+            'loan_id' => $loan->getKey(),
+            'asset_id' => $asset->getKey(),
+            'status' => Loan::STATUS_APPROVED,
+            'starts_at' => $loan->starts_at,
+            'ends_at' => $loan->ends_at,
+        ]);
+
+        $this->actingAs($operator)
+            ->postJson('/api/loans/'.$loan->getKey().'/checkout', $this->payload([$asset]))
+            ->assertOk();
+
+        $this->assertSame(Loan::STATUS_CHECKED_OUT, $reservation->fresh()->status);
+
+        $this->actingAs($operator)
+            ->postJson('/api/loans/'.$loan->getKey().'/return', $this->payload([$asset]))
+            ->assertOk();
+
+        $this->assertDatabaseMissing('loan_reservations', ['id' => $reservation->getKey()]);
+    }
+
     public function test_checkout_is_atomic_when_one_asset_is_not_borrowable(): void
     {
         $good = $this->asset();
@@ -174,6 +206,77 @@ class LoanOperationsTest extends TenantTestCase
         ]);
         $this->assertDatabaseHas('audit_events', ['action' => 'asset.maintenance_required']);
         // Checkout tetap tidak terjadi.
+        $this->assertSame(Loan::STATUS_APPROVED, $loan->fresh()->status);
+    }
+
+    public function test_rejected_loan_cannot_create_maintenance_records_on_checkout(): void
+    {
+        Storage::fake();
+
+        $asset = $this->asset();
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+        $loan = $this->loan('requested', [$asset], $borrower);
+        $loan->status = Loan::STATUS_REJECTED;
+        $loan->rejection_reason = 'Tidak disetujui.';
+        $loan->save();
+
+        $this->actingAs($operator)
+            ->postJson('/api/loans/'.$loan->getKey().'/checkout', $this->payload([$asset], Asset::CONDITION_UNSERVICEABLE, [
+                'notes' => 'Tidak menyala',
+                'photos' => [UploadedFile::fake()->image('rusak.jpg')],
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('status');
+
+        $this->assertSame(Asset::LIFECYCLE_ACTIVE, $asset->fresh()->lifecycle_status);
+        $this->assertDatabaseCount('asset_condition_records', 0);
+        $this->assertDatabaseMissing('audit_events', ['action' => 'asset.maintenance_required']);
+    }
+
+    public function test_all_unserviceable_items_are_sent_to_maintenance_together(): void
+    {
+        Storage::fake();
+
+        $first = $this->asset();
+        $second = $this->asset();
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+        $loan = $this->loan('approved', [$first, $second], $borrower);
+
+        $payload = [
+            'items' => [
+                [
+                    'asset_id' => $first->getKey(),
+                    'condition' => Asset::CONDITION_UNSERVICEABLE,
+                    'notes' => 'Rusak berat',
+                    'photos' => [UploadedFile::fake()->image('satu.jpg')],
+                ],
+                [
+                    'asset_id' => $second->getKey(),
+                    'condition' => Asset::CONDITION_UNSERVICEABLE,
+                    'notes' => 'Rusak berat juga',
+                    'photos' => [UploadedFile::fake()->image('dua.jpg')],
+                ],
+            ],
+        ];
+
+        $this->actingAs($operator)
+            ->postJson('/api/loans/'.$loan->getKey().'/checkout', $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('items');
+
+        foreach ([$first, $second] as $asset) {
+            $this->assertSame(Asset::LIFECYCLE_UNDER_MAINTENANCE, $asset->fresh()->lifecycle_status);
+            $this->assertDatabaseHas('asset_condition_records', [
+                'asset_id' => $asset->getKey(),
+                'condition' => Asset::CONDITION_UNSERVICEABLE,
+                'source' => AssetConditionRecord::SOURCE_CHECKOUT,
+            ]);
+        }
+
+        $this->assertDatabaseCount('asset_condition_records', 2);
+        $this->assertSame(2, \DB::table('audit_events')->where('action', 'asset.maintenance_required')->count());
         $this->assertSame(Loan::STATUS_APPROVED, $loan->fresh()->status);
     }
 
@@ -466,6 +569,29 @@ class LoanOperationsTest extends TenantTestCase
             ->assertJsonPath('counts.due_today', 1)
             ->assertJsonPath('counts.overdue', 1)
             ->assertJsonPath('counts.awaiting_inspection', 1);
+    }
+
+    public function test_operator_dashboard_uses_the_organization_timezone_for_today(): void
+    {
+        // 10:00 UTC = 17:00 WIB.
+        $this->travelTo(Carbon::parse('2026-12-03 10:00:00', 'UTC'));
+
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+
+        $loan = $this->loan('checkedOut', [$this->asset()], $borrower);
+        // 2 Des 18:00 UTC = 3 Des 01:00 WIB: jatuh tempo "hari ini" di Jakarta,
+        // tetapi bukan di UTC.
+        $loan->starts_at = Carbon::parse('2026-12-02 08:00:00', 'UTC');
+        $loan->ends_at = Carbon::parse('2026-12-02 18:00:00', 'UTC');
+        $loan->due_at = Carbon::parse('2026-12-02 18:00:00', 'UTC');
+        $loan->save();
+
+        $this->actingAs($operator)
+            ->getJson('/api/operator/today')
+            ->assertOk()
+            ->assertJsonPath('counts.due_today', 1)
+            ->assertJsonPath('counts.overdue', 0);
     }
 
     public function test_borrower_cannot_view_operator_dashboard(): void

@@ -19,7 +19,7 @@ class ReportTest extends TenantTestCase
         User $borrower,
         Asset $asset,
         string $status = Loan::STATUS_RETURNED,
-        ?Carbon $createdAt = null,
+        ?Carbon $startsAt = null,
     ): Loan {
         $factory = match ($status) {
             Loan::STATUS_APPROVED => Loan::factory()->approved(),
@@ -37,8 +37,12 @@ class ReportTest extends TenantTestCase
             'asset_id' => $asset->getKey(),
         ]);
 
-        if ($createdAt !== null) {
-            $loan->forceFill(['created_at' => $createdAt])->save();
+        if ($startsAt !== null) {
+            $loan->forceFill([
+                'starts_at' => $startsAt,
+                'ends_at' => $startsAt->copy()->addDays(2),
+                'due_at' => $startsAt->copy()->addDays(2),
+            ])->save();
         }
 
         return $loan;
@@ -94,6 +98,61 @@ class ReportTest extends TenantTestCase
             ->assertOk()
             ->assertJsonPath('data.0.loan_count', 1)
             ->assertJsonPath('period.from', $from);
+    }
+
+    public function test_utilization_uses_the_booking_period_not_created_at(): void
+    {
+        $admin = $this->member(Membership::ROLE_ADMIN);
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+
+        $bookedThisWeek = $this->asset(attributes: ['name' => 'Dipesan Minggu Ini']);
+        $bookedLongAgo = $this->asset(attributes: ['name' => 'Dipesan Dulu']);
+
+        // Dibuat lama, tetapi periodenya minggu ini: harus masuk.
+        $recent = $this->borrowedLoan($borrower, $bookedThisWeek, Loan::STATUS_RETURNED, now()->subDay());
+        $recent->forceFill(['created_at' => now()->subMonths(2)])->save();
+
+        // Dibuat baru, tetapi periodenya sudah lewat: tidak boleh masuk.
+        $old = $this->borrowedLoan($borrower, $bookedLongAgo, Loan::STATUS_RETURNED, now()->subMonths(2));
+        $old->forceFill(['created_at' => now()])->save();
+
+        $from = now()->subWeek()->toDateString();
+
+        $this->actingAs($admin)
+            ->getJson('/api/reports/utilization?from='.$from)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.asset_id', $bookedThisWeek->getKey())
+            ->assertJsonPath('data.0.loan_count', 1);
+    }
+
+    public function test_loan_report_applies_the_period_to_the_overdue_count(): void
+    {
+        $admin = $this->member(Membership::ROLE_ADMIN);
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+
+        $asset = $this->asset();
+
+        $overdue = $this->borrowedLoan($borrower, $asset, Loan::STATUS_CHECKED_OUT, now()->subMonths(2));
+        $overdue->forceFill([
+            'created_at' => now()->subMonths(2),
+            'starts_at' => now()->subDays(10),
+            'ends_at' => now()->subDays(3),
+            'due_at' => now()->subDay(),
+        ])->save();
+
+        $this->borrowedLoan($borrower, $asset, Loan::STATUS_REQUESTED);
+
+        $from = now()->subDay()->toDateString();
+        $to = now()->addDay()->toDateString();
+
+        $this->actingAs($admin)
+            ->getJson('/api/reports/loans?from='.$from.'&to='.$to)
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('by_status.requested', 1)
+            ->assertJsonPath('by_status.checked_out', 0)
+            ->assertJsonPath('overdue', 0);
     }
 
     public function test_problems_lists_assets_that_need_attention(): void

@@ -1,0 +1,116 @@
+flowchart LR
+    classDef actor fill:#14110d,color:#ffffff,stroke:#14110d,stroke-width:1px;
+    classDef uc fill:#fdf0dd,color:#14110d,stroke:#d97706,stroke-width:1px;
+
+    B(["Peminjam"]):::actor
+    O(["Operator"]):::actor
+    A(["Admin"]):::actor
+    AU(["Auditor / Pemilik"]):::actor
+    S(["Sistem (Scheduler)"]):::actor
+
+    subgraph P1["Identitas & Tenan"]
+        UC1(["Daftar ke organisasi"]):::uc
+        UC2(["Login / Logout"]):::uc
+        UC3(["Beralih organisasi aktif"]):::uc
+        UC4(["Kelola profil"]):::uc
+    end
+    subgraph P2["Katalog Aset"]
+        UC5(["Telusuri katalog aset"]):::uc
+        UC6(["Buat / edit aset"]):::uc
+        UC7(["Cabut aset"]):::uc
+        UC8(["Kelola kategori"]):::uc
+        UC9(["Kelola lokasi hierarkis"]):::uc
+    end
+    subgraph P3["Ketersediaan & Reservasi"]
+        UC10(["Cek ketersediaan aset"]):::uc
+        UC11(["Ajukan pinjam (1-20 aset)"]):::uc
+        UC12(["Setujui / tolak pinjam"]):::uc
+        UC13(["Batalkan pinjam"]):::uc
+    end
+    subgraph P4["Operasi Handover"]
+        UC14(["Serah terima aset (checkout)"]):::uc
+        UC15(["Terima kembali aset (check-in)"]):::uc
+        UC16(["Inspeksi mandiri aset"]):::uc
+    end
+    subgraph P5["Masalah & Perbaikan"]
+        UC17(["Laporkan masalah aset"]):::uc
+        UC18(["Tinjau / selesaikan / tolak issue"]):::uc
+        UC19(["Buat tiket perbaikan"]):::uc
+        UC20(["Tugaskan teknisi"]):::uc
+        UC21(["Mulai / selesaikan pekerjaan"]):::uc
+        UC22(["Verifikasi hasil perbaikan (4 mata)"]):::uc
+        UC23(["Batalkan tiket perbaikan"]):::uc
+    end
+    subgraph P6["Kebijakan & Laporan"]
+        UC24(["Konfigurasi kebijakan organisasi"]):::uc
+        UC25(["Lihat dasbor analitik"]):::uc
+        UC26(["Ekspor laporan CSV"]):::uc
+        UC27(["Lihat jejak audit"]):::uc
+    end
+    subgraph P7["Notifikasi"]
+        UC28(["Pengingat pinjam (scheduler per jam)"]):::uc
+    end
+
+    B --- UC1
+    B --- UC2
+    B --- UC3
+    B --- UC4
+    B --- UC5
+    B --- UC10
+    B --- UC11
+    B --- UC13
+    B --- UC17
+    B --- UC28
+
+    O --- UC2
+    O --- UC3
+    O --- UC4
+    O --- UC5
+    O --- UC6
+    O --- UC10
+    O --- UC11
+    O --- UC12
+    O --- UC13
+    O --- UC14
+    O --- UC15
+    O --- UC16
+    O --- UC17
+    O --- UC18
+    O --- UC19
+    O --- UC20
+    O --- UC21
+    O --- UC22
+    O --- UC23
+
+    A --- UC2
+    A --- UC3
+    A --- UC4
+    A --- UC5
+    A --- UC6
+    A --- UC7
+    A --- UC8
+    A --- UC9
+    A --- UC10
+    A --- UC11
+    A --- UC12
+    A --- UC13
+    A --- UC14
+    A --- UC15
+    A --- UC16
+    A --- UC17
+    A --- UC18
+    A --- UC19
+    A --- UC20
+    A --- UC21
+    A --- UC22
+    A --- UC23
+    A --- UC24
+    A --- UC25
+    A --- UC26
+    A --- UC27
+
+    AU --- UC5
+    AU --- UC25
+    AU --- UC27
+
+    S --- UC28

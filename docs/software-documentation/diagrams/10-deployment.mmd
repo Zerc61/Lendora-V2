@@ -1,0 +1,36 @@
+flowchart TB
+    subgraph DEV["Development (terbukti dari repository)"]
+        BrowserD["Browser developer"]
+        ViteD["Vite dev server :5173<br/>history fallback + proxy /api"]
+        ArtisanD["php artisan serve :8000<br/>Laravel 13 + PHP 8.5"]
+        PgD[("PostgreSQL 18.3<br/>database lendora_v2")]
+        StorageD[("storage/app/private<br/>attachments/")]
+        CronD["cron: schedule:run<br/>loans:send-reminders per jam"]
+
+        BrowserD -->|"HTTP :5173"| ViteD
+        ViteD -->|"/api/*"| ArtisanD
+        ArtisanD --> PgD
+        ArtisanD --> StorageD
+        CronD --> ArtisanD
+    end
+
+    subgraph PROD["Produksi (rekomendasi, belum ada di repository)"]
+        BrowserP["Browser pengguna"]
+        Edge["Nginx / load balancer<br/>TLS termination"]
+        Fpm["PHP-FPM<br/>Laravel 13"]
+        PgP[("PostgreSQL terkelola<br/>backup + btree_gist")]
+        StorageP[("Object storage / volume<br/>lampiran privat")]
+        SchedulerP["Cron scheduler<br/>schedule:run tiap menit"]
+        SmtpP["SMTP relay<br/>(opsional, MAIL_MAILER=smtp)"]
+
+        BrowserP -->|"HTTPS"| Edge
+        Edge -->|"FastCGI"| Fpm
+        Fpm --> PgP
+        Fpm --> StorageP
+        SchedulerP --> Fpm
+        Fpm --> SmtpP
+    end
+
+    DevNote["Tidak ada queue worker, Redis,<br/>atau auto-scaling di kedua topologi"]:::note
+
+    classDef note fill:#fdf0dd,color:#14110d,stroke:#d97706,stroke-dasharray:4 3;

@@ -67,6 +67,8 @@ onMounted(async () => {
 function addPhotos(index, event) {
   const files = Array.from(event.target.files ?? [])
   items.value[index].photos.push(...files)
+  // Izinkan memilih berkas yang sama lagi setelah dihapus.
+  event.target.value = ''
 }
 
 function removePhoto(index, photoIndex) {

@@ -1,0 +1,12 @@
+flowchart TD
+    User[Pengguna] -->|"Aksi UI"| Browser[Browser Vue SPA]
+    Browser -->|"HTTP same-origin + cookie"| Vite[Vite Dev Server :5173]
+    Vite -->|"Proxy /api/*"| Laravel[Laravel public/index.php]
+    Laravel -->|"Middleware: web, auth,<br/>ResolveCurrentOrganization,<br/>EnsureOrganizationContext"| Middleware[Middleware Layer]
+    Middleware -->|"Autorisasi via Policies"| Controller[API Controller]
+    Controller -->|"Validasi via FormRequest"| Request[FormRequest]
+    Controller -->|"Business logic"| Service[Domain Service]
+    Service -->|"Transaksi + Audit"| DB[(PostgreSQL 17)]
+    Service -->|"File storage"| FS[storage/app/private/attachments]
+    Service -->|"Notifikasi (setelah commit)"| Notify[notifications table]
+    Scheduler[lending:remind-borrowers<br/>per jam] --> Notify

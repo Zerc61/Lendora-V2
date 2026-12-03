@@ -62,6 +62,7 @@ const isAssignee = computed(
 )
 const canAssign = computed(() => status.value === 'open')
 const canStart = computed(() => status.value === 'assigned')
+const canResume = computed(() => status.value === 'awaiting_parts')
 const canProgress = computed(() => status.value === 'in_progress')
 const canVerify = computed(() => status.value === 'awaiting_verification' && !isAssignee.value)
 const canCancel = computed(() =>
@@ -69,7 +70,12 @@ const canCancel = computed(() =>
 )
 const hasActions = computed(
   () =>
-    canAssign.value || canStart.value || canProgress.value || canVerify.value || canCancel.value,
+    canAssign.value ||
+    canStart.value ||
+    canResume.value ||
+    canProgress.value ||
+    canVerify.value ||
+    canCancel.value,
 )
 
 const activeMembers = computed(() => members.value.filter((m) => m.status === 'active' && m.user))
@@ -139,8 +145,9 @@ async function assign() {
 
 async function start() {
   startError.value = null
+  const resuming = status.value === 'awaiting_parts'
   const message = await runAction(`/maintenance-tickets/${id}/start`, undefined, () => {
-    toast.ok('Pengerjaan dimulai.')
+    toast.ok(resuming ? 'Pengerjaan dilanjutkan.' : 'Pengerjaan dimulai.')
   })
   if (message) {
     startError.value = message
@@ -216,6 +223,8 @@ async function cancel() {
 
 function addVerifyPhotos(event) {
   verifyPhotos.value.push(...Array.from(event.target.files ?? []))
+  // Izinkan memilih berkas yang sama lagi setelah dihapus.
+  event.target.value = ''
 }
 
 function removeVerifyPhoto(index) {
@@ -323,6 +332,9 @@ function removeVerifyPhoto(index) {
           </button>
           <button v-if="canStart" type="button" class="btn btn--primary" @click="start">
             Mulai kerjakan
+          </button>
+          <button v-if="canResume" type="button" class="btn btn--primary" @click="start">
+            Lanjutkan
           </button>
           <button
             v-if="canProgress"

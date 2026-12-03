@@ -30,6 +30,12 @@ async function primeCsrf() {
   })
 }
 
+// Sesi kedaluwarsa: beri tahu satu pendengar di main.js. Detail redirect
+// ditangani di sana agar request tetap menjadi lapisan transport.
+function notifyUnauthorized() {
+  window.dispatchEvent(new CustomEvent('ln:unauthorized'))
+}
+
 async function request(path, { method = 'GET', body, headers = {}, retried = false } = {}) {
   let token = readXSRFToken()
   const isFormData = body instanceof FormData
@@ -55,6 +61,10 @@ async function request(path, { method = 'GET', body, headers = {}, retried = fal
   if (response.status === 419 && method !== 'GET' && !retried) {
     await primeCsrf()
     return request(path, { method, body, headers, retried: true })
+  }
+
+  if (response.status === 401) {
+    notifyUnauthorized()
   }
 
   const text = await response.text()
@@ -103,6 +113,9 @@ export async function apiBlob(path) {
   })
 
   if (!response.ok) {
+    if (response.status === 401) {
+      notifyUnauthorized()
+    }
     let data = null
     try {
       data = await response.json()

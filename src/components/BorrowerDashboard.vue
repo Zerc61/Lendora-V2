@@ -13,6 +13,7 @@ import { RouterLink } from 'vue-router'
 import { Search } from '@lucide/vue'
 import { apiGet, ApiError } from '../lib/http'
 import { fmtDate, fmtDateTime, LOAN_TONES } from '../lib/format'
+import { setUnreadCount } from '../lib/notifications'
 import { usePageMotion } from '../lib/motion'
 import AssetCard from './AssetCard.vue'
 import BorrowerCalendar from './BorrowerCalendar.vue'
@@ -282,7 +283,7 @@ onMounted(() => {
         <h2 id="notifikasi-title" class="dash__title">Kabar terbaru untukmu.</h2>
       </div>
 
-      <NotificationCenter />
+      <NotificationCenter @unread="setUnreadCount" />
     </section>
 
     <!-- 07 / KATALOG -->

@@ -117,8 +117,23 @@ const checking = ref(false)
 const availability = ref(null)
 const checkError = ref(null)
 
+// datetime-local lokal tanpa offset; kirim ISO/UTC agar tidak digeser server.
+function toIso(value) {
+  if (!value) {
+    return null
+  }
+  const date = new Date(value)
+  return isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 async function checkAvailability() {
   if (!startsAt.value || !endsAt.value) {
+    return
+  }
+  const startsIso = toIso(startsAt.value)
+  const endsIso = toIso(endsAt.value)
+  if (!startsIso || !endsIso) {
+    checkError.value = 'Format tanggal tidak valid.'
     return
   }
   checking.value = true
@@ -126,8 +141,8 @@ async function checkAvailability() {
   availability.value = null
 
   const params = new URLSearchParams({
-    starts_at: startsAt.value,
-    ends_at: endsAt.value,
+    starts_at: startsIso,
+    ends_at: endsIso,
   })
 
   try {
@@ -151,8 +166,8 @@ const retireError = ref(null)
 function requestLoan(assetId, startsAt = null, endsAt = null) {
   const data = {
     assets: [assetId], // Always an array of IDs
-    starts_at: startsAt,
-    ends_at: endsAt,
+    starts_at: toIso(startsAt),
+    ends_at: toIso(endsAt),
   }
   sessionStorage.setItem('loan-request-data', JSON.stringify(data))
   router.push({ name: 'loan-create' })

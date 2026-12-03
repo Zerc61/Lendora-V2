@@ -4,6 +4,8 @@ namespace Tests\Feature\Maintenance;
 
 use App\Models\Asset;
 use App\Models\Issue;
+use App\Models\Loan;
+use App\Models\LoanItem;
 use App\Models\Membership;
 use App\Models\Organization;
 use Illuminate\Http\UploadedFile;
@@ -145,6 +147,49 @@ class IssueTest extends TenantTestCase
             ->assertJsonValidationErrors('asset_id');
 
         $this->assertDatabaseCount('issues', 0);
+    }
+
+    public function test_issue_rejects_a_loan_that_does_not_contain_the_asset(): void
+    {
+        $asset = $this->asset();
+        $otherAsset = $this->asset();
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+
+        $loan = Loan::factory()->approved()->create([
+            'organization_id' => $this->organization->getKey(),
+            'borrower_id' => $borrower->getKey(),
+        ]);
+        LoanItem::query()->create([
+            'loan_id' => $loan->getKey(),
+            'asset_id' => $otherAsset->getKey(),
+        ]);
+
+        $this->actingAs($borrower)
+            ->postJson('/api/issues', $this->payload($asset, ['loan_id' => $loan->getKey()]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('loan_id');
+
+        $this->assertDatabaseCount('issues', 0);
+    }
+
+    public function test_issue_accepts_a_loan_that_contains_the_asset(): void
+    {
+        $asset = $this->asset();
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+
+        $loan = Loan::factory()->approved()->create([
+            'organization_id' => $this->organization->getKey(),
+            'borrower_id' => $borrower->getKey(),
+        ]);
+        LoanItem::query()->create([
+            'loan_id' => $loan->getKey(),
+            'asset_id' => $asset->getKey(),
+        ]);
+
+        $this->actingAs($borrower)
+            ->postJson('/api/issues', $this->payload($asset, ['loan_id' => $loan->getKey()]))
+            ->assertCreated()
+            ->assertJsonPath('data.loan_id', $loan->getKey());
     }
 
     public function test_borrower_only_sees_the_issues_they_reported(): void

@@ -66,7 +66,18 @@ class AuditRecorder
             }
         }
 
-        return app(OrganizationContext::class)->organization();
+        $organization = app(OrganizationContext::class)->organization();
+
+        if ($organization instanceof Organization) {
+            return $organization;
+        }
+
+        // Konteks sudah dibersihkan saat exception dirender. Middleware
+        // menyimpan organisasi di request attribute agar audit tetap terlihat.
+        $request = $this->request();
+        $resolved = $request?->attributes->get('organization');
+
+        return $resolved instanceof Organization ? $resolved : null;
     }
 
     private function request(): ?Request

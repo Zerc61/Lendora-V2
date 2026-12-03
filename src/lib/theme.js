@@ -7,6 +7,7 @@ import { ref } from 'vue'
 
 const STORAGE_KEY = 'ln-theme'
 
+/** @type {import('vue').Ref<'light' | 'dark'>} */
 export const theme = ref('light')
 
 export function initTheme() {
@@ -26,6 +27,7 @@ export function toggleTheme() {
 function apply(value, persist) {
   theme.value = value
   document.documentElement.dataset.theme = value
+  document.documentElement.style.colorScheme = value
   if (persist) {
     localStorage.setItem(STORAGE_KEY, value)
   }

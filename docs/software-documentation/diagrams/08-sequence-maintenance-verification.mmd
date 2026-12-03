@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor V as Verifikator (bukan assignee)
+    participant F as Frontend
+    participant A as API
+    participant C as MaintenanceTicketController
+    participant MS as MaintenanceService
+    participant IS as IssueService
+    participant DB as PostgreSQL
+    participant AS as AttachmentStore
+
+    V->>F: Buka tiket status awaiting_verification
+    F->>A: POST /api/maintenance-tickets/{id}/verify (kondisi, foto)
+    A->>C: MaintenanceTicketController@verify
+    C->>MS: verify(ticket, actor, result, audit)
+    MS->>DB: Lock ticket
+    alt V = assignee
+        MS-->>C: Error "Teknisi tidak boleh verifikasi sendiri"
+        C-->>A: Error 422
+        A-->>F: Error
+        F-->>V: Tampilkan error
+    else V != assignee
+        MS->>DB: INSERT asset_condition_record (sumber=maintenance)
+        MS->>AS: Simpan foto
+        alt Kondisi blocking (poor/unserviceable)
+            MS->>DB: UPDATE ticket (status=in_progress)
+            MS->>DB: UPDATE asset (lifecycle=under_maintenance)
+            MS->>DB: INSERT audit (maintenance.verification_failed)
+        else Kondisi baik
+            MS->>DB: UPDATE ticket (status=resolved, completed_at)
+            MS->>DB: UPDATE asset (lifecycle=active)
+            MS->>DB: INSERT audit (maintenance.verified)
+            MS->>IS: closeForResolvedTicket(issue, audit)
+        end
+        MS-->>C: Tiket diperbarui
+        C-->>A: MaintenanceTicketResource
+        A-->>F: JSON respons
+        F-->>V: Konfirmasi verifikasi
+    end

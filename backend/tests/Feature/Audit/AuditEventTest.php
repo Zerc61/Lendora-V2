@@ -91,6 +91,28 @@ class AuditEventTest extends TestCase
         $this->assertSame('Admin', $payload['data'][1]['actor']['name']);
     }
 
+    public function test_cross_tenant_denial_is_audited_with_current_organization_and_listed(): void
+    {
+        [$admin, $organization] = $this->adminWithOrg();
+        $otherOrganization = Organization::factory()->create();
+        $foreign = Membership::factory()->create([
+            'organization_id' => $otherOrganization->getKey(),
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson('/api/memberships/'.$foreign->getKey())
+            ->assertNotFound();
+
+        $event = DB::table('audit_events')->where('action', 'access_denied')->latest('id')->first();
+
+        $this->assertNotNull($event);
+        $this->assertSame($organization->getKey(), (int) $event->organization_id);
+
+        $payload = $this->actingAs($admin)->getJson('/api/audit-events')->assertOk()->json();
+
+        $this->assertContains('access_denied', array_column($payload['data'], 'action'));
+    }
+
     public function test_audit_list_is_scoped_to_own_organization(): void
     {
         [$admin, $organization] = $this->adminWithOrg();

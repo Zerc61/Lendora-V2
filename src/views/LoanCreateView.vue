@@ -25,6 +25,19 @@ const router = useRouter()
 
 const MAX_ASSETS = 20
 
+// Nilai ISO/UTC dari detail aset dikembalikan ke format lokal datetime-local.
+function isoToLocalInput(value) {
+  if (!value) {
+    return ''
+  }
+  const date = new Date(value)
+  if (isNaN(date.getTime())) {
+    return ''
+  }
+  const pad = (part) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 // Load loan request data from sessionStorage (set by the calling view)
 const loadLoanRequestData = () => {
   try {
@@ -33,7 +46,11 @@ const loadLoanRequestData = () => {
       const parsed = JSON.parse(data)
       // Clear the data after reading
       sessionStorage.removeItem('loan-request-data')
-      return parsed
+      return {
+        ...parsed,
+        starts_at: isoToLocalInput(parsed.starts_at),
+        ends_at: isoToLocalInput(parsed.ends_at),
+      }
     }
   } catch (e) {
     console.warn('Failed to parse loan request data from sessionStorage', e)
@@ -71,6 +88,15 @@ const createdLoan = ref(null)
 
 const page = ref(null)
 const motion = usePageMotion(page)
+
+// datetime-local menghasilkan waktu lokal tanpa offset. Kirim ISO/UTC.
+function toIso(value) {
+  if (!value) {
+    return null
+  }
+  const date = new Date(value)
+  return isNaN(date.getTime()) ? null : date.toISOString()
+}
 
 // --- Client-side validation ---
 function validateLoanForm() {
@@ -218,14 +244,24 @@ async function checkAvailability() {
     fieldErrors.value = validationErrors
     return
   }
+  const startsIso = toIso(startsAt.value)
+  const endsIso = toIso(endsAt.value)
+  if (!startsIso || !endsIso) {
+    fieldErrors.value = {
+      ...(startsIso ? {} : { starts_at: ['Format tanggal mulai tidak valid.'] }),
+      ...(endsIso ? {} : { ends_at: ['Format tanggal selesai tidak valid.'] }),
+    }
+    return
+  }
+
   checking.value = true
   availError.value = null
   availChecks.value = {}
   availUpdatedAt.value = null
 
   const period = {
-    starts_at: startsAt.value,
-    ends_at: endsAt.value,
+    starts_at: startsIso,
+    ends_at: endsIso,
   }
 
   await Promise.all(
@@ -257,10 +293,20 @@ async function submit() {
     sending.value = false
     return
   }
+  const startsIso = toIso(startsAt.value)
+  const endsIso = toIso(endsAt.value)
+  if (!startsIso || !endsIso) {
+    fieldErrors.value = {
+      ...(startsIso ? {} : { starts_at: ['Format tanggal mulai tidak valid.'] }),
+      ...(endsIso ? {} : { ends_at: ['Format tanggal selesai tidak valid.'] }),
+    }
+    sending.value = false
+    return
+  }
   try {
     const payload = await apiPost('/loans', {
-      starts_at: startsAt.value,
-      ends_at: endsAt.value,
+      starts_at: startsIso,
+      ends_at: endsIso,
       purpose: purpose.value.trim() ? purpose.value.trim() : null,
       assets: selectedIds.value,
     })

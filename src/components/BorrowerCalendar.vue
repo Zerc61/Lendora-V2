@@ -109,7 +109,10 @@ const selectedEvents = computed(() => {
     .sort((a, b) => rank(a) - rank(b))
 })
 
+let requestId = 0
+
 async function load() {
+  const current = ++requestId
   loading.value = true
   error.value = null
 
@@ -119,13 +122,22 @@ async function load() {
 
   try {
     const payload = await apiGet(`/borrower/calendar?from=${from}&to=${to}`)
+    // Abaikan respons lama bila bulan sudah berpindah lagi.
+    if (current !== requestId) {
+      return
+    }
     events.value = payload.events ?? []
   } catch (e) {
+    if (current !== requestId) {
+      return
+    }
     error.value = e instanceof ApiError ? e.message : 'Gagal memuat jadwal.'
     events.value = []
   } finally {
-    loading.value = false
-    motion.refresh()
+    if (current === requestId) {
+      loading.value = false
+      motion.refresh()
+    }
   }
 }
 

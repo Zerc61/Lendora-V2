@@ -76,7 +76,11 @@ class MaintenanceTicket extends Model
             self::STATUS_AWAITING_VERIFICATION,
             self::STATUS_CANCELLED,
         ],
-        self::STATUS_AWAITING_PARTS => [self::STATUS_CANCELLED],
+        self::STATUS_AWAITING_PARTS => [
+            self::STATUS_IN_PROGRESS,
+            self::STATUS_AWAITING_VERIFICATION,
+            self::STATUS_CANCELLED,
+        ],
         self::STATUS_AWAITING_VERIFICATION => [self::STATUS_RESOLVED, self::STATUS_IN_PROGRESS],
     ];
 

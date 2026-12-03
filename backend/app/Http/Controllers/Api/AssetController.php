@@ -8,8 +8,9 @@ use App\Http\Requests\Api\StoreAssetRequest;
 use App\Http\Requests\Api\UpdateAssetRequest;
 use App\Http\Resources\AssetResource;
 use App\Models\Asset;
-use App\Models\Attachment;
+use App\Models\Loan;
 use App\Models\Membership;
+use App\Services\Attachments\AttachmentStore;
 use App\Services\Audit\AuditRecorder;
 use App\Support\Tenancy\OrganizationContext;
 use Illuminate\Http\JsonResponse;
@@ -26,13 +27,15 @@ use Illuminate\Validation\ValidationException;
  */
 class AssetController extends Controller
 {
+    public function __construct(private AttachmentStore $attachments) {}
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $this->authorize('viewAny', Asset::class);
 
         $management = $this->management();
 
-        $query = Asset::query()->with(['category', 'location']);
+        $query = Asset::query()->with(['category', 'location', 'photos']);
 
         // Aset retired hanya muncul bila operator atau admin memintanya eksplisit.
         $status = $request->query('status');
@@ -104,7 +107,7 @@ class AssetController extends Controller
             $asset->condition = Asset::CONDITION_GOOD;
             $asset->save();
 
-            $this->storePhotos($asset, $photos);
+            $this->attachments->storePhotos($asset, $photos);
 
             $audit->record(
                 action: 'asset.created',
@@ -145,7 +148,7 @@ class AssetController extends Controller
 
         DB::transaction(function () use ($model, $data, $photos, $before, $audit): void {
             $model->fill($data)->save();
-            $this->storePhotos($model, $photos);
+            $this->attachments->storePhotos($model, $photos);
 
             $audit->record(
                 action: 'asset.updated',
@@ -165,33 +168,54 @@ class AssetController extends Controller
 
         $this->authorize('retire', $model);
 
-        if ($model->isRetired()) {
-            throw ValidationException::withMessages([
-                'asset' => 'Aset sudah dihentikan pemakaiannya dan tidak bisa diubah lagi.',
-            ]);
-        }
-
-        // Catatan: syarat "tidak ada loan aktif" dan "tidak ada ticket blocking"
-        // menunggu Fase 6 dan Fase 7. Asset Lifecycle D.4.
+        // Asset Lifecycle D.4: aset tidak boleh dipensiunkan saat masih
+        // dipegang borrower atau terkunci ticket perbaikan.
         $data = $request->validated();
 
-        DB::transaction(function () use ($model, $data, $audit): void {
-            $before = ['lifecycle_status' => $model->lifecycle_status];
+        $retired = DB::transaction(function () use ($model, $data, $audit): Asset {
+            $locked = Asset::query()->lockForUpdate()->findOrFail($model->getKey());
 
-            $model->lifecycle_status = Asset::LIFECYCLE_RETIRED;
-            $model->save();
+            if ($locked->isRetired()) {
+                throw ValidationException::withMessages([
+                    'asset' => 'Aset sudah dihentikan pemakaiannya dan tidak bisa diubah lagi.',
+                ]);
+            }
+
+            $hasActiveLoan = Loan::query()
+                ->whereIn('status', Loan::BLOCKING_STATUSES)
+                ->whereHas('items', fn ($query) => $query->where('asset_id', $locked->getKey()))
+                ->exists();
+
+            if ($hasActiveLoan) {
+                throw ValidationException::withMessages([
+                    'asset' => 'Aset masih dipinjam atau menunggu diambil. Selesaikan peminjaman dulu.',
+                ]);
+            }
+
+            if ($locked->hasBlockingTicket()) {
+                throw ValidationException::withMessages([
+                    'asset' => 'Aset masih punya tiket perbaikan yang belum selesai.',
+                ]);
+            }
+
+            $before = ['lifecycle_status' => $locked->lifecycle_status];
+
+            $locked->lifecycle_status = Asset::LIFECYCLE_RETIRED;
+            $locked->save();
 
             $audit->record(
                 action: 'asset.retired',
-                subject: $model,
+                subject: $locked,
                 before: $before,
-                after: ['lifecycle_status' => $model->lifecycle_status],
+                after: ['lifecycle_status' => $locked->lifecycle_status],
                 context: ['reason' => $data['reason']],
-                organization: $model->organization,
+                organization: $locked->organization,
             );
+
+            return $locked;
         });
 
-        return new AssetResource($model->load(['category', 'location', 'photos']));
+        return new AssetResource($retired->load(['category', 'location', 'photos']));
     }
 
     public function destroy(int $asset, AuditRecorder $audit): JsonResponse
@@ -247,26 +271,6 @@ class AssetController extends Controller
         }
 
         return is_array($files) ? array_values($files) : [];
-    }
-
-    /**
-     * @param  list<UploadedFile>  $photos
-     */
-    private function storePhotos(Asset $asset, array $photos): void
-    {
-        foreach ($photos as $file) {
-            $path = $file->store('attachments/'.$asset->organization_id);
-
-            Attachment::create([
-                'attachable_type' => $asset->getMorphClass(),
-                'attachable_id' => $asset->getKey(),
-                'type' => Attachment::TYPE_PHOTO,
-                'path' => $path,
-                'mime_type' => $file->getMimeType() ?? $file->getClientMimeType(),
-                'size' => $file->getSize(),
-                'uploaded_by' => auth()->id(),
-            ]);
-        }
     }
 
     private function management(): bool

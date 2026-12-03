@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ClipboardCheck, RotateCcw, Search, Wrench } from
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { onMounted, onUnmounted, ref } from 'vue'
+import { theme, setTheme } from '../../lib/theme'
 import CursorProximityField from './components/CursorProximityField.vue'
 import LiquidEntrance from './components/LiquidEntrance.vue'
 import SiteNav from './components/SiteNav.vue'
@@ -13,24 +14,12 @@ import './landing.css'
 gsap.registerPlugin(ScrollTrigger)
 
 const page = ref<HTMLElement | null>(null)
-const theme = ref<'light' | 'dark'>(
-  typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
-    ? 'dark'
-    : 'light',
-)
 const cameraActive = ref(false)
 let heroHasRevealed = false
 let animationContext: gsap.Context | undefined
 let heroRevealContext: gsap.Context | undefined
 let responsiveMotion: ReturnType<typeof gsap.matchMedia> | undefined
 let heroEntryTimeline: gsap.core.Timeline | undefined
-
-function setTheme(nextTheme: 'light' | 'dark') {
-  theme.value = nextTheme
-  document.documentElement.dataset.theme = nextTheme
-  document.documentElement.style.colorScheme = nextTheme
-  window.localStorage.setItem('lendora-theme', nextTheme)
-}
 
 function revealHero() {
   if (heroHasRevealed) return

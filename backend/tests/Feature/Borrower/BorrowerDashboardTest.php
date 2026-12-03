@@ -5,6 +5,7 @@ namespace Tests\Feature\Borrower;
 use App\Models\Loan;
 use App\Models\Membership;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Tests\Support\TenantTestCase;
 
 /**
@@ -189,6 +190,31 @@ class BorrowerDashboardTest extends TenantTestCase
 
         $this->assertSame([], $payload['events']);
         $this->assertNotContains($foreign->getKey(), array_column($payload['events'], 'loan_id'));
+    }
+
+    public function test_calendar_uses_the_organization_timezone_for_day_boundaries(): void
+    {
+        // 10:00 UTC = 17:00 WIB pada tanggal yang sama.
+        $this->travelTo(Carbon::parse('2026-12-03 10:00:00', 'UTC'));
+
+        $borrower = $this->member(Membership::ROLE_BORROWER);
+
+        // 30 Nov 17:00-18:00 UTC = 1 Des 00:00-01:00 WIB.
+        $loan = $this->loanFor($borrower, [
+            'status' => Loan::STATUS_APPROVED,
+            'approved_at' => Carbon::parse('2026-11-30 17:00:00', 'UTC'),
+            'starts_at' => Carbon::parse('2026-11-30 17:00:00', 'UTC'),
+            'ends_at' => Carbon::parse('2026-11-30 18:00:00', 'UTC'),
+            'due_at' => Carbon::parse('2026-11-30 18:00:00', 'UTC'),
+        ]);
+
+        $payload = $this->actingAs($borrower)
+            ->getJson('/api/borrower/calendar?from=2026-12-01&to=2026-12-05')
+            ->assertOk()
+            ->assertJsonPath('from', '2026-12-01')
+            ->json();
+
+        $this->assertContains($loan->getKey(), array_column($payload['events'], 'loan_id'));
     }
 
     public function test_calendar_rejects_a_range_longer_than_sixty_two_days(): void

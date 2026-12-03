@@ -1,0 +1,40 @@
+flowchart TD
+    subgraph Client["Client Layer"]
+        Browser["Browser — Vue 3 SPA"]
+    end
+
+    subgraph Frontend["Frontend Layer (src/)"]
+        Vite["Vite Dev Server :5173<br/>History fallback + /api proxy"]
+        Router["Vue Router — role-based guards"]
+        Views["Views (24 pages)"]
+        Components["Components (13+ ui/)"]
+        Lib["Lib modules (http, auth, roles, motion, etc.)"]
+    end
+
+    subgraph Backend["Backend Layer (backend/app/)"]
+        Routes["routes/api.php — 50+ endpoints"]
+        Middleware["Middleware: AssignRequestId,<br/>ResolveCurrentOrganization, EnsureOrganizationContext"]
+        Controllers["API Controllers (20 classes)"]
+        Requests["FormRequest Validation (27 classes)"]
+        Resources["API Resources (16 classes)"]
+        Services["Domain Services (9 classes)"]
+        Policies["Policies (9 classes)"]
+        Notifications["Notifications (12 classes)"]
+    end
+
+    subgraph Data["Data Layer"]
+        PostgreSQL[("PostgreSQL 17<br/>btree_gist, tsvector+GIN,<br/>EXCLUDE gist, triggers")]
+        Storage[("storage/app/private/attachments<br/>Lampiran file lokal")]
+    end
+
+    Browser -->|"Same-origin HTTP + session cookie"| Vite
+    Vite -->|"/api/*"| Routes
+    Routes --> Middleware
+    Middleware --> Controllers
+    Controllers --> Requests
+    Controllers --> Services
+    Controllers --> Policies
+    Services --> PostgreSQL
+    Services --> Storage
+    Services --> Notifications
+    Scheduler["Scheduler: lending:remind-borrowers<br/>per jam via routes/console.php"] --> Notifications

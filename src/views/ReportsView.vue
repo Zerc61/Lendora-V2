@@ -108,7 +108,7 @@ async function exportCsv(report) {
   exporting.value = report
   exportError.value = null
   try {
-    const query = periodParams({ report, limit: 500 })
+    const query = periodParams({ report })
     const blob = await apiBlob(`/reports/export?${query}`)
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -117,7 +117,8 @@ async function exportCsv(report) {
     document.body.appendChild(link)
     link.click()
     link.remove()
-    URL.revokeObjectURL(url)
+    // Jangan cabut URL sebelum browser sempat memulai unduhan.
+    setTimeout(() => URL.revokeObjectURL(url), 0)
   } catch (e) {
     exportError.value = e instanceof ApiError ? e.message : 'Gagal mengekspor CSV.'
   } finally {

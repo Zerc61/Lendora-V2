@@ -37,7 +37,7 @@ class FoundationSeeder extends Seeder
         $this->membership($library, $otherAdmin, Membership::ROLE_ADMIN);
 
         // Menunggu aktivasi admin. Lihat OD-29.
-        Membership::firstOrCreate(
+        Membership::query()->withoutOrganizationScope()->firstOrCreate(
             ['organization_id' => $headOffice->getKey(), 'user_id' => $pending->getKey()],
             [
                 'role' => Membership::ROLE_BORROWER,
@@ -62,7 +62,7 @@ class FoundationSeeder extends Seeder
 
     private function membership(Organization $organization, User $user, string $role): Membership
     {
-        return Membership::firstOrCreate(
+        return Membership::query()->withoutOrganizationScope()->firstOrCreate(
             ['organization_id' => $organization->getKey(), 'user_id' => $user->getKey()],
             [
                 'role' => $role,

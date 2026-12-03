@@ -42,29 +42,10 @@ class OperationsService
     {
         $this->assertItemsMatchLoan($loan, $items);
 
-        $blocked = [];
-
-        foreach ($items as $item) {
-            if ($item['condition'] === Asset::CONDITION_UNSERVICEABLE) {
-                $blocked[] = $item;
-            } elseif ($item['condition'] === Asset::CONDITION_POOR) {
-                throw ValidationException::withMessages([
-                    'items' => 'Ada aset berkondisi buruk; serah terima ditahan untuk pemeriksaan.',
-                ]);
-            }
-        }
-
-        if ($blocked !== []) {
-            foreach ($blocked as $item) {
-                $this->sendToMaintenance($loan, $actor, $item, $audit, AssetConditionRecord::SOURCE_CHECKOUT);
-            }
-
-            throw ValidationException::withMessages([
-                'items' => 'Ada aset yang tidak bisa dipakai; serah terima dibatalkan dan aset masuk perbaikan.',
-            ]);
-        }
-
-        $checkedOut = DB::transaction(function () use ($loan, $actor, $items, $audit): Loan {
+        // Semua efek samping (termasuk maintenance untuk aset rusak) berada di
+        // dalam transaksi yang sama dan baru setelah status loan divalidasi.
+        /** @var array{loan: ?Loan, blocked: bool} $result */
+        $result = DB::transaction(function () use ($loan, $actor, $items, $audit): array {
             $locked = Loan::query()->lockForUpdate()->findOrFail($loan->getKey());
             $this->assertTransition($locked, Loan::STATUS_CHECKED_OUT);
 
@@ -73,7 +54,8 @@ class OperationsService
             $assetIds = $locked->items()->pluck('asset_id')->all();
             $assets = Asset::query()->whereIn('id', $assetIds)->lockForUpdate()->get()->keyBy('id');
 
-            $before = ['status' => $locked->status];
+            $blocked = [];
+            $poor = false;
 
             foreach ($items as $item) {
                 $asset = $assets->get((int) $item['asset_id']);
@@ -84,6 +66,33 @@ class OperationsService
                     ]);
                 }
 
+                if ($item['condition'] === Asset::CONDITION_UNSERVICEABLE) {
+                    $blocked[] = $item;
+                } elseif ($item['condition'] === Asset::CONDITION_POOR) {
+                    $poor = true;
+                }
+            }
+
+            // Kondisi buruk menahan checkout tanpa menulis apa pun.
+            if ($poor) {
+                throw ValidationException::withMessages([
+                    'items' => 'Ada aset berkondisi buruk; serah terima ditahan untuk pemeriksaan.',
+                ]);
+            }
+
+            if ($blocked !== []) {
+                foreach ($blocked as $item) {
+                    $this->sendToMaintenance($locked, $actor, $item, $audit, AssetConditionRecord::SOURCE_CHECKOUT);
+                }
+
+                return ['loan' => null, 'blocked' => true];
+            }
+
+            $before = ['status' => $locked->status];
+
+            foreach ($items as $item) {
+                $asset = $assets->get((int) $item['asset_id']);
+
                 $this->recordCondition($asset, $item, AssetConditionRecord::SOURCE_CHECKOUT, $actor, $locked->getKey());
             }
 
@@ -93,6 +102,10 @@ class OperationsService
             $locked->due_at ??= $locked->ends_at;
             $locked->save();
 
+            // Reservasi ikut status loan: cutoff jendela ambil tidak boleh
+            // melepaskan aset yang sudah dipegang borrower.
+            $locked->reservations()->update(['status' => Loan::STATUS_CHECKED_OUT]);
+
             $audit->record(
                 action: 'loan.checked_out',
                 subject: $locked,
@@ -101,13 +114,23 @@ class OperationsService
                 organization: $locked->organization,
             );
 
-            return $locked->load(['items.asset', 'borrower', 'conditionRecords.attachments']);
+            return [
+                'loan' => $locked->load(['items.asset', 'borrower', 'conditionRecords.attachments']),
+                'blocked' => false,
+            ];
         });
 
-        // Kirim setelah commit: peminjam tahu aset sudah diserahkan.
-        $this->notifications->loanCheckedOut($checkedOut);
+        // Maintenance sudah commit; beri tahu operator setelah transaksi selesai.
+        if ($result['blocked']) {
+            throw ValidationException::withMessages([
+                'items' => 'Ada aset yang tidak bisa dipakai; serah terima dibatalkan dan aset masuk perbaikan.',
+            ]);
+        }
 
-        return $checkedOut;
+        // Kirim setelah commit: peminjam tahu aset sudah diserahkan.
+        $this->notifications->loanCheckedOut($result['loan']);
+
+        return $result['loan'];
     }
 
     /**
@@ -138,7 +161,12 @@ class OperationsService
                     ]);
                 }
 
-                $asset->lifecycle_status = Asset::LIFECYCLE_AWAITING_INSPECTION;
+                // Aset yang sudah dipensiunkan tetap retired; pengembalian
+                // loan tetap dicatat sebagai riwayat kondisi.
+                if (! $asset->isRetired()) {
+                    $asset->lifecycle_status = Asset::LIFECYCLE_AWAITING_INSPECTION;
+                }
+
                 $this->recordCondition($asset, $item, AssetConditionRecord::SOURCE_CHECKIN, $actor, $locked->getKey());
             }
 
@@ -147,6 +175,8 @@ class OperationsService
             $locked->returned_by = $actor->getKey();
             $locked->is_late = $locked->due_at !== null && now()->greaterThan($locked->due_at);
             $locked->save();
+
+            $locked->reservations()->delete();
 
             $audit->record(
                 action: 'loan.returned',
@@ -175,6 +205,13 @@ class OperationsService
     {
         return DB::transaction(function () use ($asset, $actor, $notes, $audit): Asset {
             $locked = Asset::query()->lockForUpdate()->findOrFail($asset->getKey());
+
+            // Aset pensiun tidak boleh dihidupkan lagi oleh inspeksi.
+            if ($locked->isRetired()) {
+                throw ValidationException::withMessages([
+                    'status' => 'Aset sudah dipensiunkan dan tidak bisa diaktifkan lagi.',
+                ]);
+            }
 
             if ($locked->lifecycle_status !== Asset::LIFECYCLE_AWAITING_INSPECTION) {
                 throw ValidationException::withMessages([
@@ -214,8 +251,8 @@ class OperationsService
     }
 
     /**
-     * Pindahkan aset ke `under_maintenance` dan catat kondisinya, di luar
-     * transaksi checkout yang dibatalkan supaya perubahan tetap tersimpan.
+     * Pindahkan aset ke `under_maintenance` dan catat kondisinya. Dipanggil di
+     * dalam transaksi checkout sehingga semua item tunduk pada commit yang sama.
      *
      * @param  array{asset_id: int, condition: string, notes?: ?string, photos?: list<UploadedFile>}  $item
      */

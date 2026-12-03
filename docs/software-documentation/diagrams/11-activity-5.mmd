@@ -1,0 +1,12 @@
+flowchart TD
+    S([Start]) --> A1[Operator buka layar check-in]
+    A1 --> A2[Catat kondisi setiap aset]
+    A2 --> A3[Kirim POST /api/loans/id/return]
+    A3 --> A4[Validasi daftar aset cocok dengan loan]
+    A4 --> A5[Lock loan dan aset]
+    A5 --> A6[Set returned_at, returned_by, is_late]
+    A6 --> A7[Ubah aset ke awaiting_inspection]
+    A7 --> A8[Hapus reservasi]
+    A8 --> A9[Catat audit loan.returned]
+    A9 --> A10[Kirim notifikasi loan.returned dan loan.return_confirmed]
+    A10 --> E([End])

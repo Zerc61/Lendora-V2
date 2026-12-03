@@ -1,0 +1,16 @@
+flowchart TD
+    S([Start]) --> A1[Pengguna akses /login]
+    A1 --> A2[Masukkan email dan kata sandi]
+    A2 --> A3[Frontend cek rate limit klien]
+    A3 --> D1{Rate limit tercapai?}
+    D1 -- Ya --> X1[Tampilkan error 429] --> E([End])
+    D1 -- Tidak --> A4[Kirim POST /api/login]
+    A4 --> D2{Kredensial valid?}
+    D2 -- Tidak --> X2[422 + audit login_failed] --> E
+    D2 -- Ya --> D3{Akun pending / inaktif?}
+    D3 -- Ya --> X3[Kembalikan 403] --> E
+    D3 -- Tidak --> A5[Regenerate session ID]
+    A5 --> A6[Simpan active_organization_id]
+    A6 --> A7[Kembalikan user, organisasi, role]
+    A7 --> A8[Frontend simpan state auth]
+    A8 --> A9[Arahkan ke /app] --> E

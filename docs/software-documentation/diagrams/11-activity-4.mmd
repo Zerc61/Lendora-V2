@@ -1,0 +1,18 @@
+flowchart TD
+    S([Start]) --> A1[Operator buka layar checkout]
+    A1 --> A2[Catat kondisi setiap aset]
+    A2 --> A3[Kirim POST /api/loans/id/checkout]
+    A3 --> A4[Validasi daftar aset cocok dengan loan]
+    A4 --> A5[Lock loan dan aset]
+    A5 --> D1{Jendela pengambilan masih terbuka?}
+    D1 -- Tidak --> X1[Kembalikan error jendela lewat] --> E([End])
+    D1 -- Ya --> D2{Ada kondisi poor?}
+    D2 -- Ya --> X2[Tahan checkout untuk inspeksi] --> E
+    D2 -- Tidak --> D3{Ada kondisi unserviceable?}
+    D3 -- Ya --> X3[Batalkan checkout, aset ke perbaikan] --> E
+    D3 -- Tidak --> A6[Buat AssetConditionRecord per aset]
+    A6 --> A7[Set loan status checked_out]
+    A7 --> A8[Update status reservasi]
+    A8 --> A9[Catat audit loan.checked_out]
+    A9 --> A10[Kirim notifikasi ke peminjam]
+    A10 --> E

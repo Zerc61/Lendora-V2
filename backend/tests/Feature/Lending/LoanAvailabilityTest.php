@@ -4,8 +4,10 @@ namespace Tests\Feature\Lending;
 
 use App\Models\Asset;
 use App\Models\Loan;
+use App\Models\LoanItem;
 use App\Models\LoanReservation;
 use App\Models\Membership;
+use App\Models\OrganizationPolicy;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
@@ -34,6 +36,11 @@ class LoanAvailabilityTest extends TenantTestCase
             'due_at' => $end,
             'approved_by' => null,
             'approved_at' => $approvedAt ?? now(),
+        ]);
+
+        LoanItem::query()->create([
+            'loan_id' => $loan->getKey(),
+            'asset_id' => $asset->getKey(),
         ]);
 
         LoanReservation::factory()->create([
@@ -177,7 +184,7 @@ class LoanAvailabilityTest extends TenantTestCase
         $end = $start->copy()->addDays(2);
 
         // Disetujui 49 jam lalu, jendela pengambilan default 48 jam: turunan kedaluwarsa.
-        $this->approvedReservation($asset, $start, $end, $borrowerA, now()->subHours(49));
+        $loanA = $this->approvedReservation($asset, $start, $end, $borrowerA, now()->subHours(49));
 
         $payload = [
             'starts_at' => $start->toIso8601String(),
@@ -194,6 +201,110 @@ class LoanAvailabilityTest extends TenantTestCase
 
         $this->assertDatabaseCount('loan_reservations', 1);
         $this->assertDatabaseHas('loan_reservations', ['loan_id' => $loanB]);
+
+        // Loan yang tidak pernah diambil harus menjadi expired, bukan tetap
+        // approved yang membebani kuota dan aturan duplikat.
+        $this->assertSame(Loan::STATUS_EXPIRED, $loanA->fresh()->status);
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'loan.expired',
+            'subject_id' => $loanA->getKey(),
+        ]);
+
+        // Kuota peminjaman aktif milik borrower A kembali tersedia.
+        $this->policy(['max_active_loans' => 1]);
+        OrganizationPolicy::flushResolved();
+
+        $otherAsset = $this->asset();
+
+        $this->actingAs($borrowerA)
+            ->postJson('/api/loans', [
+                'starts_at' => $start->toIso8601String(),
+                'ends_at' => $end->toIso8601String(),
+                'assets' => [$otherAsset->getKey()],
+            ])
+            ->assertCreated();
+    }
+
+    public function test_expired_loan_releases_reservations_for_assets_not_in_the_new_request(): void
+    {
+        $first = $this->asset();
+        $second = $this->asset();
+        $borrowerA = $this->member(Membership::ROLE_BORROWER);
+        $borrowerB = $this->member(Membership::ROLE_BORROWER);
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+
+        $start = now()->addDay()->startOfHour();
+        $end = $start->copy()->addDays(2);
+
+        $stale = $this->approvedReservation($first, $start, $end, $borrowerA, now()->subHours(49));
+
+        LoanItem::query()->create([
+            'loan_id' => $stale->getKey(),
+            'asset_id' => $second->getKey(),
+        ]);
+
+        LoanReservation::factory()->create([
+            'organization_id' => $this->organization->getKey(),
+            'loan_id' => $stale->getKey(),
+            'asset_id' => $second->getKey(),
+            'status' => Loan::STATUS_APPROVED,
+            'starts_at' => $start,
+            'ends_at' => $end,
+        ]);
+
+        $loanB = $this->actingAs($borrowerB)
+            ->postJson('/api/loans', [
+                'starts_at' => $start->toIso8601String(),
+                'ends_at' => $end->toIso8601String(),
+                'assets' => [$first->getKey()],
+            ])
+            ->json('data.id');
+
+        $this->actingAs($operator)
+            ->postJson('/api/loans/'.$loanB.'/approve')
+            ->assertOk();
+
+        // Aset kedua tidak ikut diminta, tetapi reservasinya tetap harus lepas
+        // karena loan pemiliknya sudah kedaluwarsa seluruhnya.
+        $this->assertDatabaseMissing('loan_reservations', ['loan_id' => $stale->getKey()]);
+        $this->assertSame(Loan::STATUS_EXPIRED, $stale->fresh()->status);
+        $this->assertDatabaseHas('loan_reservations', ['loan_id' => $loanB]);
+    }
+
+    public function test_checked_out_loan_past_pickup_window_still_blocks_availability(): void
+    {
+        $asset = $this->asset();
+        $borrowerA = $this->member(Membership::ROLE_BORROWER);
+        $borrowerB = $this->member(Membership::ROLE_BORROWER);
+        $operator = $this->member(Membership::ROLE_OPERATOR);
+
+        $start = now()->addDay()->startOfHour();
+        $end = $start->copy()->addDays(2);
+
+        $loan = $this->approvedReservation($asset, $start, $end, $borrowerA);
+
+        $this->actingAs($operator)
+            ->postJson('/api/loans/'.$loan->getKey().'/checkout', [
+                'items' => [['asset_id' => $asset->getKey(), 'condition' => Asset::CONDITION_GOOD]],
+            ])
+            ->assertOk();
+
+        // Jendela ambil sudah lewat, tetapi aset masih dipegang borrower.
+        $loan->approved_at = now()->subHours(49);
+        $loan->save();
+
+        $this->assertDatabaseHas('loan_reservations', [
+            'loan_id' => $loan->getKey(),
+            'status' => Loan::STATUS_CHECKED_OUT,
+        ]);
+
+        $query = $this->period($start, $end);
+
+        $this->actingAs($borrowerB)
+            ->getJson('/api/assets/'.$asset->getKey().'/availability?'.http_build_query($query))
+            ->assertOk()
+            ->assertJsonPath('data.requestable', false)
+            ->assertJsonPath('data.blocking.0.status', Loan::STATUS_CHECKED_OUT);
     }
 
     public function test_database_exclusion_constraint_exists(): void

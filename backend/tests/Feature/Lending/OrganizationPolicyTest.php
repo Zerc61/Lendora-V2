@@ -41,6 +41,29 @@ class OrganizationPolicyTest extends TenantTestCase
             ->assertJsonMissingPath('data.allow_renewal');
     }
 
+    public function test_unenforced_policy_flags_are_not_exposed_or_written(): void
+    {
+        $admin = $this->member(Membership::ROLE_ADMIN);
+
+        $this->actingAs($admin)
+            ->patchJson("/api/organizations/{$this->organization->getKey()}/policy", [
+                'require_approval' => false,
+                'require_pre_checkout_inspection' => false,
+                'require_post_return_inspection' => false,
+                'maintenance_notice_days' => 3,
+            ])
+            ->assertSuccessful()
+            ->assertJsonMissingPath('data.require_approval')
+            ->assertJsonMissingPath('data.require_pre_checkout_inspection')
+            ->assertJsonMissingPath('data.require_post_return_inspection')
+            ->assertJsonMissingPath('data.maintenance_notice_days');
+
+        $this->assertDatabaseHas('organization_policies', [
+            'organization_id' => $this->organization->getKey(),
+            'require_approval' => true,
+        ]);
+    }
+
     public function test_operator_cannot_update_policy(): void
     {
         $operator = $this->member(Membership::ROLE_OPERATOR);

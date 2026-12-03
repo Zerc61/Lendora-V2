@@ -45,6 +45,14 @@ class MaintenanceService
         return DB::transaction(function () use ($actor, $asset, $data, $audit): MaintenanceTicket {
             $locked = Asset::query()->lockForUpdate()->findOrFail($asset->getKey());
 
+            // Ulangi pemeriksaan setelah kunci didapat: retire bisa commit
+            // di antara pemeriksaan awal dan transaksi ini.
+            if ($locked->isRetired()) {
+                throw ValidationException::withMessages([
+                    'asset_id' => 'Aset ini sudah tidak dipakai lagi.',
+                ]);
+            }
+
             // M-2: satu aset hanya boleh punya satu ticket yang mengunci.
             $blocking = MaintenanceTicket::query()
                 ->where('asset_id', $locked->getKey())
@@ -201,8 +209,11 @@ class MaintenanceService
             $locked->status = MaintenanceTicket::STATUS_AWAITING_VERIFICATION;
             $locked->save();
 
-            $asset->lifecycle_status = Asset::LIFECYCLE_AWAITING_INSPECTION;
-            $asset->save();
+            // Aset pensiun tidak dihidupkan lagi oleh penyelesaian pekerjaan.
+            if (! $asset->isRetired()) {
+                $asset->lifecycle_status = Asset::LIFECYCLE_AWAITING_INSPECTION;
+                $asset->save();
+            }
 
             $this->log($locked, $actor, MaintenanceLog::ACTION_COMPLETED, $note);
 
@@ -246,6 +257,7 @@ class MaintenanceService
             $asset = Asset::query()->lockForUpdate()->findOrFail($locked->asset_id);
             $condition = $result['condition'];
             $failed = in_array($condition, AssetConditionRecord::BLOCKING_CONDITIONS, true);
+            $retired = $asset->isRetired();
 
             // Jejak verifikasi append-only, tertaut ke ticket (Database Plan B.4).
             $record = AssetConditionRecord::query()->create([
@@ -268,11 +280,17 @@ class MaintenanceService
 
             if ($failed) {
                 $locked->status = MaintenanceTicket::STATUS_IN_PROGRESS;
-                $asset->lifecycle_status = Asset::LIFECYCLE_UNDER_MAINTENANCE;
+
+                if (! $retired) {
+                    $asset->lifecycle_status = Asset::LIFECYCLE_UNDER_MAINTENANCE;
+                }
             } else {
                 $locked->status = MaintenanceTicket::STATUS_RESOLVED;
                 $locked->completed_at = now();
-                $asset->lifecycle_status = Asset::LIFECYCLE_ACTIVE;
+
+                if (! $retired) {
+                    $asset->lifecycle_status = Asset::LIFECYCLE_ACTIVE;
+                }
             }
 
             $asset->save();
@@ -337,11 +355,14 @@ class MaintenanceService
             $locked->status = MaintenanceTicket::STATUS_CANCELLED;
             $locked->save();
 
-            $blocked = in_array($asset->condition, AssetConditionRecord::BLOCKING_CONDITIONS, true);
-            $asset->lifecycle_status = $blocked
-                ? Asset::LIFECYCLE_AWAITING_INSPECTION
-                : Asset::LIFECYCLE_ACTIVE;
-            $asset->save();
+            // Aset pensiun tidak pernah dihidupkan kembali oleh pembatalan.
+            if (! $asset->isRetired()) {
+                $blocked = in_array($asset->condition, AssetConditionRecord::BLOCKING_CONDITIONS, true);
+                $asset->lifecycle_status = $blocked
+                    ? Asset::LIFECYCLE_AWAITING_INSPECTION
+                    : Asset::LIFECYCLE_ACTIVE;
+                $asset->save();
+            }
 
             $this->log($locked, $actor, MaintenanceLog::ACTION_CANCELLED, $reason);
 

@@ -30,18 +30,10 @@ class OrganizationPolicyResource extends JsonResource
                 ?? OrganizationPolicy::DEFAULT_PICKUP_WINDOW_HOURS,
             'max_active_loans' => $this->max_active_loans
                 ?? OrganizationPolicy::DEFAULT_MAX_ACTIVE_LOANS,
-            'require_approval' => $this->require_approval
-                ?? OrganizationPolicy::DEFAULT_REQUIRE_APPROVAL,
-            'require_pre_checkout_inspection' => $this->require_pre_checkout_inspection
-                ?? OrganizationPolicy::DEFAULT_REQUIRE_PRE_CHECKOUT_INSPECTION,
-            'require_post_return_inspection' => $this->require_post_return_inspection
-                ?? OrganizationPolicy::DEFAULT_REQUIRE_POST_RETURN_INSPECTION,
-            // allow_renewal sengaja tidak diekspor: fitur perpanjangan belum
-            // ada end-to-end; kolom tetap di database untuk nanti.
+            // Flag yang belum ditegakkan di service sengaja tidak diekspor agar
+            // UI tidak menjanjikan perilaku yang tidak ada. Kolom tetap di DB.
             'allow_borrower_cancel' => $this->allow_borrower_cancel
                 ?? OrganizationPolicy::DEFAULT_ALLOW_BORROWER_CANCEL,
-            'maintenance_notice_days' => $this->maintenance_notice_days
-                ?? OrganizationPolicy::DEFAULT_MAINTENANCE_NOTICE_DAYS,
         ];
     }
 }

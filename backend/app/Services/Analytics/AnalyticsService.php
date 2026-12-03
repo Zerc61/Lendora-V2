@@ -134,15 +134,17 @@ class AnalyticsService
             ->join('assets', 'assets.id', '=', 'loan_items.asset_id')
             ->where('loans.organization_id', $this->context->id())
             ->whereIn('loans.status', self::BORROWED_STATUSES)
-            ->when($from !== null, fn ($query) => $query->where('loans.created_at', '>=', $from))
-            ->when($to !== null, fn ($query) => $query->where('loans.created_at', '<=', $to))
+            // Periode peminjaman, bukan waktu baris dibuat: loan yang dipesan
+            // untuk periode ini tetap masuk walau dibuat jauh sebelumnya.
+            ->when($from !== null, fn ($query) => $query->where('loans.ends_at', '>', $from))
+            ->when($to !== null, fn ($query) => $query->where('loans.starts_at', '<', $to))
             ->groupBy('assets.id', 'assets.code', 'assets.name')
             ->select([
                 'assets.id as asset_id',
                 'assets.code',
                 'assets.name',
                 DB::raw('count(*) as loan_count'),
-                DB::raw('max(loans.created_at) as last_borrowed_at'),
+                DB::raw('max(loans.starts_at) as last_borrowed_at'),
             ])
             ->orderByDesc('loan_count')
             ->orderBy('assets.name')
@@ -229,7 +231,7 @@ class AnalyticsService
         return [
             'total' => (clone $query)->count(),
             'by_status' => $byStatus,
-            'overdue' => Loan::query()
+            'overdue' => (clone $query)
                 ->where('status', Loan::STATUS_CHECKED_OUT)
                 ->where('due_at', '<', now())
                 ->count(),

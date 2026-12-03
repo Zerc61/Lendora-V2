@@ -12,9 +12,10 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { Bell, X } from '@lucide/vue'
-import { auth, logout, switchOrganization } from '../lib/auth'
+import { auth, logout, refreshMe, switchOrganization } from '../lib/auth'
 import { theme, toggleTheme } from '../lib/theme'
-import { apiGet } from '../lib/http'
+import { resolveAvatarUrl } from '../lib/avatar'
+import { refreshUnread, setUnreadCount, unreadCount } from '../lib/notifications'
 import { NAV_BY_ROLE } from '../lib/navigation'
 import { roleLabel } from '../lib/roles'
 import { reducedMotion } from '../lib/motion'
@@ -46,6 +47,9 @@ const canSwitchOrg = computed(() => auth.organizations.length > 1)
 
 async function onSwitchOrg(event) {
   await switchOrganization(Number(event.target.value))
+  await refreshMe()
+  // Reload penuh: reset state view dan evaluasi ulang guard role.
+  router.go(0)
 }
 
 async function onLogout() {
@@ -62,22 +66,15 @@ const initials = computed(() =>
     .join(''),
 )
 
+const avatarError = ref(false)
+const avatarUrl = computed(() => resolveAvatarUrl(auth.user?.avatar_url))
+
 /* ─── Panel notifikasi ─── */
 
 const openPanel = ref(null)
-const unreadCount = ref(0)
 
 function togglePanel(name) {
   openPanel.value = openPanel.value === name ? null : name
-}
-
-async function refreshUnread() {
-  try {
-    const payload = await apiGet('/notifications/unread-count')
-    unreadCount.value = payload.count ?? 0
-  } catch {
-    // Lencana hanya penanda; kegagalan memuatnya tidak perlu mengganggu shell.
-  }
 }
 
 function onDocumentClick(event) {
@@ -379,7 +376,7 @@ onUnmounted(() => {
                 role="region"
                 aria-label="Notifikasi"
               >
-                <NotificationCenter @unread="(count) => (unreadCount = count)" />
+                <NotificationCenter @unread="setUnreadCount" />
               </div>
             </div>
 
@@ -427,9 +424,10 @@ onUnmounted(() => {
               :aria-label="`Profil ${auth.user?.name ?? ''}`"
             >
               <img
-                v-if="auth.user?.avatar_url"
+                v-if="avatarUrl && !avatarError"
                 class="avatar__img"
-                :src="auth.user.avatar_url"
+                :src="avatarUrl"
+                @error="avatarError = true"
                 alt=""
               />
               <span v-else class="avatar__initials num" aria-hidden="true">{{ initials }}</span>
