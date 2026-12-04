@@ -10,7 +10,7 @@
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { register } from '../lib/auth'
-import { ApiError } from '../lib/http'
+import { ApiError, apiGet } from '../lib/http'
 import { gsap } from 'gsap'
 import { usePageMotion } from '../lib/motion'
 
@@ -18,7 +18,9 @@ const name = ref('')
 const email = ref('')
 const password = ref('')
 const passwordConfirmation = ref('')
-const organizationSlug = ref('')
+const organizationId = ref('')
+const organizations = ref([])
+const organizationsLoading = ref(true)
 const sending = ref(false)
 const banner = ref(null)
 const errors = ref({})
@@ -39,7 +41,7 @@ async function onSubmit() {
       email: email.value,
       password: password.value,
       password_confirmation: passwordConfirmation.value,
-      organization_slug: organizationSlug.value,
+      organization_id: organizationId.value,
     })
     successMessage.value = payload.message
   } catch (error) {
@@ -59,6 +61,17 @@ const page = ref(null)
 const motion = usePageMotion(page)
 
 onMounted(() => {
+  apiGet('/registration/organizations')
+    .then((payload) => {
+      organizations.value = payload.data ?? []
+    })
+    .catch(() => {
+      banner.value = 'Daftar organisasi gagal dimuat. Coba buka halaman ini lagi.'
+    })
+    .finally(() => {
+      organizationsLoading.value = false
+    })
+
   motion.run(() => {
     // Blok intro disembunyikan di mobile (≤60rem); elemen tersembunyi tidak
     // dianimasikan agar tidak ada kerja gerak yang sia-sia (R-19).
@@ -175,7 +188,7 @@ onMounted(() => {
           <p class="index-label auth__panel-index">FORMULIR</p>
           <h2 class="auth__panel-title">Daftar</h2>
           <p class="text-2 auth__panel-note">
-            Butuh kode organisasi? Isi bila kamu tahu kodenya (slug).
+            Pilih organisasi tempat kamu ingin menjadi anggota.
           </p>
 
           <p v-if="banner" class="form-error" role="alert">{{ banner }}</p>
@@ -317,26 +330,39 @@ onMounted(() => {
             </div>
 
             <div class="field">
-              <label for="organization_slug">Kode organisasi</label>
-              <input
-                id="organization_slug"
-                v-model="organizationSlug"
+              <label for="organization_id">Organisasi</label>
+              <select
+                id="organization_id"
+                v-model="organizationId"
                 class="input"
-                type="text"
-                name="organization_slug"
-                autocomplete="off"
+                name="organization_id"
                 required
-              />
-              <p class="hint">
-                Slug organisasi tempat kamu mendaftar. Tanyakan ke admin organisasi itu. Contoh:
-                lab-kamera.
+                :disabled="organizationsLoading || !organizations.length"
+              >
+                <option value="" disabled>
+                  {{ organizationsLoading ? 'Memuat organisasi…' : 'Pilih organisasi' }}
+                </option>
+                <option
+                  v-for="organization in organizations"
+                  :key="organization.id"
+                  :value="organization.id"
+                >
+                  {{ organization.name }}
+                </option>
+              </select>
+              <p v-if="!organizationsLoading && !organizations.length" class="hint">
+                Belum ada organisasi aktif yang bisa dipilih.
               </p>
-              <p v-if="errors.organization_slug" class="field-error" role="alert">
-                {{ errors.organization_slug[0] }}
+              <p v-if="errors.organization_id" class="field-error" role="alert">
+                {{ errors.organization_id[0] }}
               </p>
             </div>
 
-            <button type="submit" class="btn btn--primary auth__submit" :disabled="sending">
+            <button
+              type="submit"
+              class="btn btn--primary auth__submit"
+              :disabled="sending || organizationsLoading || !organizationId"
+            >
               <span v-if="sending" class="spinner" aria-hidden="true"></span>
               {{ sending ? 'Mengirim pendaftaran…' : 'Daftar' }}
             </button>
