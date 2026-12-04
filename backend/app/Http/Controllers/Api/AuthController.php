@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Autentikasi manual berbasis session. Tanpa Breeze, Jetstream, atau starter kit.
- * Registrasi publik ada, tetapi akun tidak aktif sampai admin menyetujui (OD-29).
+ * Registrasi publik langsung mengaktifkan akun sebagai peminjam di organisasi terpilih.
  */
 class AuthController extends Controller
 {
@@ -31,39 +31,31 @@ class AuthController extends Controller
     {
         $data = $request->validated();
 
-        // Kode organisasi bersifat opsional: tanpa kode, akun dibuat pending
-        // tanpa membership; admin mengaitkan ke organisasi lewat "Tambah anggota".
-        $slug = $data['organization_slug'] ?? null;
-
-        $organization = $slug === null
-            ? null
-            : Organization::query()
-                ->where('slug', $slug)
-                ->where('status', Organization::STATUS_ACTIVE)
-                ->firstOrFail();
+        $organization = Organization::query()
+            ->where('status', Organization::STATUS_ACTIVE)
+            ->findOrFail($data['organization_id']);
 
         $user = DB::transaction(function () use ($data, $organization, $audit): User {
             $user = User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'password' => $data['password'],
-                'status' => User::STATUS_PENDING,
+                'status' => User::STATUS_ACTIVE,
             ]);
 
-            if ($organization !== null) {
-                Membership::create([
-                    'organization_id' => $organization->getKey(),
-                    'user_id' => $user->getKey(),
-                    'role' => Membership::ROLE_BORROWER,
-                    'status' => Membership::STATUS_INVITED,
-                ]);
-            }
+            Membership::create([
+                'organization_id' => $organization->getKey(),
+                'user_id' => $user->getKey(),
+                'role' => Membership::ROLE_BORROWER,
+                'status' => Membership::STATUS_ACTIVE,
+                'joined_at' => now(),
+            ]);
 
             $audit->record(
                 action: 'auth.registered',
                 subject: $user,
                 after: ['email' => $user->email, 'status' => $user->status],
-                context: ['organization_id' => $organization?->getKey()],
+                context: ['organization_id' => $organization->getKey()],
                 organization: $organization,
             );
 
@@ -71,7 +63,7 @@ class AuthController extends Controller
         });
 
         return response()->json([
-            'message' => 'Pendaftaran berhasil. Akun menunggu aktivasi admin.',
+            'message' => 'Pendaftaran berhasil. Kamu bisa masuk sekarang.',
             'data' => new UserResource($user),
         ], 201);
     }

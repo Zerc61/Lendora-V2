@@ -243,7 +243,7 @@ class MaintenanceService
      */
     public function verify(MaintenanceTicket $ticket, User $actor, array $result, AuditRecorder $audit): MaintenanceTicket
     {
-        return DB::transaction(function () use ($ticket, $actor, $result, $audit): MaintenanceTicket {
+        return $this->attachments->transaction(function () use ($ticket, $actor, $result, $audit): MaintenanceTicket {
             $locked = MaintenanceTicket::query()->lockForUpdate()->findOrFail($ticket->getKey());
             $this->assertTransition($locked, MaintenanceTicket::STATUS_RESOLVED);
 

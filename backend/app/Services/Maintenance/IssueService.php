@@ -62,7 +62,7 @@ class IssueService
             ]);
         }
 
-        $issue = DB::transaction(function () use ($reporter, $asset, $data, $photos, $audit): Issue {
+        $issue = $this->attachments->transaction(function () use ($reporter, $asset, $data, $photos, $audit): Issue {
             $locked = Asset::query()->lockForUpdate()->findOrFail($asset->getKey());
 
             $issue = Issue::query()->create([

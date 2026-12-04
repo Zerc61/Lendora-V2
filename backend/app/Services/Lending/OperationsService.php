@@ -45,7 +45,7 @@ class OperationsService
         // Semua efek samping (termasuk maintenance untuk aset rusak) berada di
         // dalam transaksi yang sama dan baru setelah status loan divalidasi.
         /** @var array{loan: ?Loan, blocked: bool} $result */
-        $result = DB::transaction(function () use ($loan, $actor, $items, $audit): array {
+        $result = $this->attachments->transaction(function () use ($loan, $actor, $items, $audit): array {
             $locked = Loan::query()->lockForUpdate()->findOrFail($loan->getKey());
             $this->assertTransition($locked, Loan::STATUS_CHECKED_OUT);
 
@@ -143,7 +143,7 @@ class OperationsService
     {
         $this->assertItemsMatchLoan($loan, $items);
 
-        $returned = DB::transaction(function () use ($loan, $actor, $items, $audit): Loan {
+        $returned = $this->attachments->transaction(function () use ($loan, $actor, $items, $audit): Loan {
             $locked = Loan::query()->lockForUpdate()->findOrFail($loan->getKey());
             $this->assertTransition($locked, Loan::STATUS_RETURNED);
 

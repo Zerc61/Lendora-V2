@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\OrganizationResource;
 use App\Models\Organization;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -14,6 +15,17 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
  */
 class OrganizationController extends Controller
 {
+    /** Public registration exposes only names and IDs of active organizations. */
+    public function registrationOptions(): JsonResponse
+    {
+        return response()->json([
+            'data' => Organization::query()
+                ->where('status', Organization::STATUS_ACTIVE)
+                ->orderBy('name')
+                ->get(['id', 'name']),
+        ]);
+    }
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $organizations = Organization::query()

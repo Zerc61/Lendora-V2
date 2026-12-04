@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/csrf-cookie', fn () => response()->noContent());
 
+Route::get('/registration/organizations', [OrganizationController::class, 'registrationOptions']);
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 

@@ -6,6 +6,7 @@ use App\Models\Asset;
 use App\Models\Attachment;
 use App\Models\Membership;
 use App\Models\Organization;
+use App\Services\Audit\AuditRecorder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -463,6 +464,28 @@ class AssetManagementTest extends TenantTestCase
 
         $this->assertDatabaseCount('attachments', 2);
         $this->assertNotNull($response->json('data.photos.0.url'));
+    }
+
+    public function test_uploaded_asset_photos_are_removed_when_database_transaction_rolls_back(): void
+    {
+        Storage::fake();
+
+        $audit = \Mockery::mock(AuditRecorder::class);
+        $audit->shouldReceive('record')->once()->andThrow(new \RuntimeException('Audit failed.'));
+        $this->app->instance(AuditRecorder::class, $audit);
+
+        $this->actingAs($this->member(Membership::ROLE_ADMIN))
+            ->postJson('/api/assets', [
+                'name' => 'Kamera rollback',
+                'code' => 'AST-ROLLBACK',
+                'category_id' => $this->category()->getKey(),
+                'photos' => [UploadedFile::fake()->image('rollback.jpg', 20, 20)],
+            ])
+            ->assertServerError();
+
+        $this->assertDatabaseMissing('assets', ['code' => 'AST-ROLLBACK']);
+        $this->assertDatabaseCount('attachments', 0);
+        Storage::disk()->assertDirectoryEmpty('attachments/'.$this->organization->getKey());
     }
 
     public function test_attachment_download_serves_uploaded_file(): void

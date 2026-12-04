@@ -25,9 +25,9 @@ class RegisterRequest extends FormRequest
                 Rule::unique('users', 'email')->whereNull('deleted_at'),
             ],
             'password' => ['required', 'string', 'confirmed', Password::defaults()],
-            'organization_slug' => [
-                'nullable', 'string',
-                Rule::exists('organizations', 'slug')->where('status', 'active'),
+            'organization_id' => [
+                'required', 'integer',
+                Rule::exists('organizations', 'id')->where('status', 'active'),
             ],
         ];
     }

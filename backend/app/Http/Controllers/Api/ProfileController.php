@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use RuntimeException;
+use Throwable;
 
 /**
  * Profil user login: foto, identitas lengkap, dan ganti password. Bersifat
@@ -26,11 +28,27 @@ class ProfileController extends Controller
         $user = $request->user();
         $path = $request->file('avatar')->store('avatars', 'public');
 
-        if ($user->avatar_path !== null) {
-            Storage::disk('public')->delete($user->avatar_path);
+        if ($path === false) {
+            throw new RuntimeException('Failed to store avatar.');
         }
 
-        $user->update(['avatar_path' => $path]);
+        $previousPath = $user->avatar_path;
+
+        try {
+            $user->avatar_path = $path;
+
+            if (! $user->save()) {
+                throw new RuntimeException('Failed to update avatar record.');
+            }
+        } catch (Throwable $exception) {
+            Storage::disk('public')->delete($path);
+
+            throw $exception;
+        }
+
+        if ($previousPath !== null) {
+            Storage::disk('public')->delete($previousPath);
+        }
 
         return response()->json([
             'data' => ['avatar_url' => Storage::disk('public')->url($path)],

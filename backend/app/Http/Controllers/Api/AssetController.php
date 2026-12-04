@@ -101,7 +101,7 @@ class AssetController extends Controller
         $photos = $this->photosFrom($request);
         unset($data['photos']);
 
-        $asset = DB::transaction(function () use ($data, $photos, $audit): Asset {
+        $asset = $this->attachments->transaction(function () use ($data, $photos, $audit): Asset {
             $asset = new Asset($data);
             $asset->lifecycle_status = Asset::LIFECYCLE_ACTIVE;
             $asset->condition = Asset::CONDITION_GOOD;
@@ -146,7 +146,7 @@ class AssetController extends Controller
 
         $before = $this->auditable($model);
 
-        DB::transaction(function () use ($model, $data, $photos, $before, $audit): void {
+        $this->attachments->transaction(function () use ($model, $data, $photos, $before, $audit): void {
             $model->fill($data)->save();
             $this->attachments->storePhotos($model, $photos);
 

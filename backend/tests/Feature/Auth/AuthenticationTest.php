@@ -12,7 +12,7 @@ class AuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_registration_creates_pending_user_and_invited_membership(): void
+    public function test_registration_creates_active_user_and_membership(): void
     {
         $organization = Organization::factory()->create();
 
@@ -21,47 +21,38 @@ class AuthenticationTest extends TestCase
             'email' => 'Rina@Example.test',
             'password' => 'secret-password',
             'password_confirmation' => 'secret-password',
-            'organization_slug' => $organization->slug,
+            'organization_id' => $organization->getKey(),
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('data.status', User::STATUS_PENDING)
+            ->assertJsonPath('data.status', User::STATUS_ACTIVE)
             ->assertJsonPath('data.email', 'rina@example.test');
 
         $this->assertDatabaseHas('users', [
             'email' => 'rina@example.test',
-            'status' => User::STATUS_PENDING,
+            'status' => User::STATUS_ACTIVE,
         ]);
 
         $this->assertDatabaseHas('memberships', [
             'organization_id' => $organization->getKey(),
             'role' => Membership::ROLE_BORROWER,
-            'status' => Membership::STATUS_INVITED,
+            'status' => Membership::STATUS_ACTIVE,
         ]);
 
         $this->assertDatabaseHas('audit_events', ['action' => 'auth.registered']);
         $this->assertGuest();
     }
 
-    public function test_registration_without_organization_code_creates_pending_user(): void
+    public function test_registration_requires_an_organization(): void
     {
-        $response = $this->postJson('/api/register', [
+        $this->postJson('/api/register', [
             'name' => 'Dimas Mandiri',
             'email' => 'Dimas@Example.test',
             'password' => 'secret-password',
             'password_confirmation' => 'secret-password',
-        ]);
+        ])->assertStatus(422)->assertJsonValidationErrors('organization_id');
 
-        $response->assertCreated()
-            ->assertJsonPath('data.status', User::STATUS_PENDING);
-
-        $this->assertDatabaseHas('users', [
-            'email' => 'dimas@example.test',
-            'status' => User::STATUS_PENDING,
-        ]);
-
-        // Tanpa kode organisasi: belum ada membership; admin mengaitkan
-        // lewat "Tambah anggota".
+        $this->assertDatabaseMissing('users', ['email' => 'dimas@example.test']);
         $this->assertDatabaseCount('memberships', 0);
     }
 
@@ -72,8 +63,8 @@ class AuthenticationTest extends TestCase
             'email' => 'rina2@example.test',
             'password' => 'secret-password',
             'password_confirmation' => 'secret-password',
-            'organization_slug' => 'tidak-ada',
-        ])->assertStatus(422)->assertJsonValidationErrors('organization_slug');
+            'organization_id' => 999999,
+        ])->assertStatus(422)->assertJsonValidationErrors('organization_id');
     }
 
     public function test_pending_user_cannot_login(): void
